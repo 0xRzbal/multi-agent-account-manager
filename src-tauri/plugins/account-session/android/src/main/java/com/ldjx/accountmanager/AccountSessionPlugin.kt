@@ -27,6 +27,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 @InvokeArg
@@ -71,6 +72,19 @@ class DeleteProfileArgs {
 class CopyProfileCookieArgs {
     var uuid: String = ""
     var url: String = ""
+    var text: String? = null
+}
+
+@InvokeArg
+class MobileCookieSpecArg {
+    var name: String = ""
+    var value: String = ""
+    var domain: String = ""
+    var path: String = "/"
+    var secure: Boolean = true
+    var httpOnly: Boolean = false
+    var sameSite: String? = null
+    var maxAgeSecs: Long? = null
 }
 
 @InvokeArg
@@ -78,6 +92,7 @@ class ImportProfileCookiesArgs {
     var uuid: String = ""
     var url: String = ""
     var cookies: Array<String> = emptyArray()
+    var cookieSpecs: Array<MobileCookieSpecArg> = emptyArray()
 }
 
 @InvokeArg
@@ -178,6 +193,7 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 allowedHosts = args.allowedHosts.toList(),
                 timezone = args.timezone,
                 timezoneInitScript = args.timezoneInitScript,
+                proxyUrl = args.proxyUrl,
                 switchSeq = args.switchSeq,
                 viewInstanceId = args.viewInstanceId,
                 isColdStart = args.isColdStart,
@@ -254,12 +270,16 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(CopyProfileCookieArgs::class.java)
         activity.runOnUiThread {
             try {
-                if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                    invoke.reject("系统 WebView 不支持 MULTI_PROFILE")
-                    return@runOnUiThread
+                val cookies = if (!args.text.isNullOrEmpty()) {
+                    args.text!!
+                } else {
+                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                        invoke.reject("系统 WebView 不支持 MULTI_PROFILE")
+                        return@runOnUiThread
+                    }
+                    ProfileStore.getInstance().getProfile(args.uuid)
+                        ?.cookieManager?.getCookie(args.url)
                 }
-                val cookies = ProfileStore.getInstance().getProfile(args.uuid)
-                    ?.cookieManager?.getCookie(args.url)
                 if (cookies.isNullOrEmpty()) {
                     invoke.reject("该账号暂无可复制的 Cookie，请先登录")
                     return@runOnUiThread
@@ -292,20 +312,60 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                     invoke.reject("系统 WebView 不支持 MULTI_PROFILE")
                     return@runOnUiThread
                 }
-                val cookieManager = ProfileStore.getInstance().getProfile(args.uuid)?.cookieManager
-                if (cookieManager == null) {
-                    invoke.reject("无法访问该账号的隔离 Cookie 存储")
-                    return@runOnUiThread
-                }
+                val cookieManager = ProfileStore.getInstance().getOrCreateProfile(args.uuid).cookieManager
                 cookieManager.setAcceptCookie(true)
-                for (header in args.cookies) {
-                    if (header.isNotBlank()) {
-                        val targetUrl = resolveCookieTargetUrl(header, args.url)
-                        cookieManager.setCookie(targetUrl, header)
+                val pairs = ArrayList<Pair<String, String>>()
+                if (args.cookieSpecs.isNotEmpty()) {
+                    for (spec in args.cookieSpecs) {
+                        val name = spec.name.trim()
+                        if (name.isEmpty()) continue
+                        val rawDom = spec.domain.trim().lowercase()
+                        val bareHost = rawDom.trimStart('.')
+                        val targetUrl = if (bareHost.isNotEmpty() && !bareHost.contains('/') && !bareHost.contains(' ')) {
+                            "https://$bareHost/"
+                        } else {
+                            args.url
+                        }
+                        val path = spec.path.ifBlank { "/" }
+                        val maxAge = (spec.maxAgeSecs ?: 604800L).coerceIn(60L, 365L * 86400L)
+                        val sb = StringBuilder()
+                        sb.append(name).append('=').append(spec.value)
+                        if (!name.startsWith("__Host-") && rawDom.startsWith(".")) {
+                            sb.append("; Domain=").append(rawDom)
+                        }
+                        sb.append("; Path=").append(path)
+                        sb.append("; Max-Age=").append(maxAge)
+                        if (spec.secure) sb.append("; Secure")
+                        if (spec.httpOnly) sb.append("; HttpOnly")
+                        when (spec.sameSite?.trim()?.lowercase()) {
+                            "lax" -> sb.append("; SameSite=Lax")
+                            "strict" -> sb.append("; SameSite=Strict")
+                            "none", "no_restriction" -> sb.append("; SameSite=None")
+                        }
+                        pairs.add(Pair(targetUrl, sb.toString()))
+                    }
+                } else {
+                    for (header in args.cookies) {
+                        if (header.isNotBlank()) {
+                            val targetUrl = resolveCookieTargetUrl(header, args.url)
+                            pairs.add(Pair(targetUrl, header))
+                        }
                     }
                 }
-                cookieManager.flush()
-                invoke.resolve(JSObject())
+                if (pairs.isEmpty()) {
+                    invoke.reject("未生成可写入 Android 容器的 Cookie，请检查格式")
+                    return@runOnUiThread
+                }
+                RecentAccountPages.discardProfile(args.uuid)
+                val remaining = AtomicInteger(pairs.size)
+                for ((targetUrl, header) in pairs) {
+                    cookieManager.setCookie(targetUrl, header) {
+                        if (remaining.decrementAndGet() == 0) {
+                            cookieManager.flush()
+                            invoke.resolve(JSObject())
+                        }
+                    }
+                }
             } catch (error: Exception) {
                 invoke.reject("导入 Cookie 失败，请检查格式后重试")
             }
@@ -337,6 +397,10 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 val cookieManager = ProfileStore.getInstance().getProfile(args.uuid)?.cookieManager
                 val arr = JSArray()
+                val allowedSet = args.allowedHosts
+                    .map { it.trim().trimStart('.').lowercase() }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
                 if (cookieManager != null) {
                     val seen = HashSet<String>()
                     for (rawUrl in args.urls) {
@@ -358,13 +422,19 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                             if (name.isEmpty()) continue
                             val dedupKey = "$host|$name"
                             if (!seen.add(dedupKey)) continue
+                            val exportedDomain = if (!name.startsWith("__Host-") && allowedSet.contains(host)) {
+                                ".$host"
+                            } else {
+                                host
+                            }
                             val item = JSObject().apply {
                                 put("name", name)
                                 put("value", value)
-                                put("domain", host)
+                                put("domain", exportedDomain)
                                 put("path", "/")
                                 put("secure", u.startsWith("https://", ignoreCase = true))
                                 put("httpOnly", false)
+                                put("maxAgeSecs", 604800L)
                             }
                             arr.put(item)
                         }

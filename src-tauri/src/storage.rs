@@ -74,6 +74,8 @@ pub struct AppSettings {
   pub isolate_same_proxy_keep_alive: bool,
   #[serde(default = "default_silent_sync_interval_mins")]
   pub silent_sync_interval_mins: u16,
+  #[serde(default = "default_true")]
+  pub enable_protocol_transport: bool,
   #[serde(default)]
   pub webdav: WebDavConfig,
 }
@@ -86,6 +88,7 @@ impl Default for AppSettings {
       auto_approve: false,
       isolate_same_proxy_keep_alive: true,
       silent_sync_interval_mins: default_silent_sync_interval_mins(),
+      enable_protocol_transport: true,
       webdav: WebDavConfig::default(),
     }
   }
@@ -130,6 +133,17 @@ pub enum AuthState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProxyPool {
+  pub id: String,
+  pub name: String,
+  #[serde(default)]
+  pub proxies: Vec<String>,
+  #[serde(default)]
+  pub timezone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AccountRecord {
   pub provider_id: ProviderId,
   pub uuid: String,
@@ -139,6 +153,8 @@ pub struct AccountRecord {
   pub auto_alias: bool,
   #[serde(default)]
   pub proxy_url: Option<String>,
+  #[serde(default)]
+  pub proxy_pool_id: Option<String>,
   #[serde(default)]
   pub timezone: Option<String>,
   #[serde(default)]
@@ -155,6 +171,8 @@ pub struct AccountRecord {
   pub cookie_expires_at_ms: Option<u64>,
   #[serde(default)]
   pub cookie_session_only: bool,
+  #[serde(default)]
+  pub lightweight_chat: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +188,7 @@ pub enum GroupReplyStatus {
   Queued,
   Sending,
   Streaming,
+  WaitingApproval,
   #[default]
   Done,
   NeedsAuth,
@@ -258,6 +277,46 @@ impl ExternalAgentRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GroupMediaAttachment {
+  pub kind: String,
+  pub url: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mime_type: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectApprovalOption {
+  pub label: String,
+  pub decision: String,
+  #[serde(default)]
+  pub destructive: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectApprovalRequest {
+  pub provider: String,
+  pub approval_id: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub conversation_id: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub dispatch_id: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub display_hint: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub message_revision: Option<i64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub allow_always_scope: Option<String>,
+  pub summary: String,
+  #[serde(default)]
+  pub options: Vec<DirectApprovalOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GroupChatMessage {
   pub id: String,
   pub role: String,
@@ -281,6 +340,10 @@ pub struct GroupChatMessage {
   pub hop_depth: u8,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub auto_routed_channel: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub media: Vec<GroupMediaAttachment>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub pending_approval: Option<DirectApprovalRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +371,18 @@ pub struct GroupChatRecord {
   pub thread_bindings: Vec<GroupThreadBinding>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueDirectChatRecord {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub provider_id: Option<ProviderId>,
+  pub account_uuid: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thread_url: Option<String>,
+  #[serde(default)]
+  pub messages: Vec<GroupChatMessage>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountsStoreFile {
@@ -319,6 +394,10 @@ pub struct AccountsStoreFile {
   pub group_chats: Vec<GroupChatRecord>,
   #[serde(default)]
   pub external_agents: Vec<ExternalAgentRecord>,
+  #[serde(default)]
+  pub cue_direct_chats: Vec<CueDirectChatRecord>,
+  #[serde(default)]
+  pub proxy_pools: Vec<ProxyPool>,
   #[serde(default)]
   pub settings: AppSettings,
 }
@@ -332,6 +411,8 @@ impl Default for AccountsStoreFile {
       pending_cleanup: Vec::new(),
       group_chats: Vec::new(),
       external_agents: Vec::new(),
+      cue_direct_chats: Vec::new(),
+      proxy_pools: Vec::new(),
       settings: AppSettings::default(),
     }
   }
@@ -519,6 +600,11 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         .or_else(|| item_obj.get("cookie_session_only"))
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+      let lightweight_chat = item_obj
+        .get("lightweightChat")
+        .or_else(|| item_obj.get("lightweight_chat"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
       if cookie_expires_at_ms.is_some() {
         cookie_session_only = false;
       }
@@ -530,6 +616,14 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         cookie_session_only = false;
       }
 
+      let proxy_pool_id = item_obj
+        .get("proxyPoolId")
+        .or_else(|| item_obj.get("proxy_pool_id"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
       accounts.push(AccountRecord {
         provider_id,
         uuid,
@@ -537,6 +631,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         created_at_ms,
         auto_alias,
         proxy_url,
+        proxy_pool_id,
         timezone,
         avatar_url,
         quota_text,
@@ -545,6 +640,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         auth_state,
         cookie_expires_at_ms,
         cookie_session_only,
+        lightweight_chat,
       });
     }
   }
@@ -893,6 +989,17 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
             .and_then(|v| v.as_str())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+          let pending_approval = msg_obj
+            .get("pendingApproval")
+            .or_else(|| msg_obj.get("pending_approval"))
+            .and_then(|v| serde_json::from_value::<DirectApprovalRequest>(v.clone()).ok());
+          let status = if status == GroupReplyStatus::WaitingApproval && pending_approval.is_none() {
+            dirty = true;
+            error.get_or_insert_with(|| "上次授权请求状态不完整".to_string());
+            GroupReplyStatus::Error
+          } else {
+            status
+          };
           messages.push(GroupChatMessage {
             id: msg_id,
             role,
@@ -906,6 +1013,8 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
             stage_label,
             hop_depth,
             auto_routed_channel,
+            media: Vec::new(),
+            pending_approval,
           });
         }
       }
@@ -1102,6 +1211,63 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     }
   }
 
+  let mut cue_direct_chats = root
+    .get("cueDirectChats")
+    .or_else(|| root.get("cue_direct_chats"))
+    .and_then(|v| serde_json::from_value::<Vec<CueDirectChatRecord>>(v.clone()).ok())
+    .unwrap_or_default();
+  cue_direct_chats.retain(|chat| {
+    let target_pid = chat.provider_id.clone().unwrap_or_else(ProviderId::cue);
+    let keep = if target_pid.is_external() {
+      external_agents.iter().any(|e| {
+        e.account_key()
+          == AccountKey {
+            provider_id: target_pid.clone(),
+            uuid: chat.account_uuid.clone(),
+          }
+      })
+    } else {
+      accounts
+        .iter()
+        .any(|a| a.provider_id == target_pid && a.uuid == chat.account_uuid)
+    };
+    if !keep {
+      dirty = true;
+    }
+    keep
+  });
+  for chat in &mut cue_direct_chats {
+    for msg in &mut chat.messages {
+      if matches!(
+        msg.status,
+        GroupReplyStatus::Queued | GroupReplyStatus::Sending | GroupReplyStatus::Streaming
+      ) {
+        dirty = true;
+        if msg.content.trim().is_empty() {
+          msg.error.get_or_insert_with(|| "上次应用退出时未完成生成".to_string());
+          msg.status = GroupReplyStatus::Error;
+        } else {
+          msg.status = GroupReplyStatus::Done;
+        }
+      } else if msg.status == GroupReplyStatus::WaitingApproval && msg.pending_approval.is_none() {
+        dirty = true;
+        msg.error.get_or_insert_with(|| "上次授权请求状态不完整".to_string());
+        msg.status = GroupReplyStatus::Error;
+      }
+    }
+    if chat.messages.len() > 80 {
+      let excess = chat.messages.len() - 80;
+      chat.messages.drain(..excess);
+      dirty = true;
+    }
+  }
+
+  let proxy_pools = root
+    .get("proxyPools")
+    .or_else(|| root.get("proxy_pools"))
+    .and_then(|v| serde_json::from_value::<Vec<ProxyPool>>(v.clone()).ok())
+    .unwrap_or_default();
+
   Ok((
     AccountsStoreFile {
       version: STORE_VERSION,
@@ -1110,6 +1276,8 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
       pending_cleanup,
       group_chats,
       external_agents,
+      cue_direct_chats,
+      proxy_pools,
       settings,
     },
     dirty,
@@ -1541,5 +1709,62 @@ mod tests {
     let (migrated_auto, _) = migrate_from_value(with_auto).expect("migrate settings with autoApprove");
     assert!(!migrated_auto.settings.minimize_to_tray);
     assert!(migrated_auto.settings.auto_approve);
+  }
+
+  #[test]
+  fn migrate_lightweight_chat_and_multi_provider_direct_chats() {
+    let raw = json!({
+      "version": 2,
+      "accounts": [
+        {
+          "providerId": "cue",
+          "uuid": "00000000-0000-4000-8000-000000000061",
+          "alias": "c1",
+          "authState": "authenticated"
+        },
+        {
+          "providerId": "hark",
+          "uuid": "00000000-0000-4000-8000-000000000062",
+          "alias": "h1",
+          "authState": "authenticated",
+          "lightweightChat": true
+        },
+        {
+          "providerId": "muse",
+          "uuid": "00000000-0000-4000-8000-000000000063",
+          "alias": "m1",
+          "authState": "authenticated",
+          "lightweight_chat": true
+        }
+      ],
+      "cueDirectChats": [
+        {
+          "accountUuid": "00000000-0000-4000-8000-000000000061",
+          "messages": []
+        },
+        {
+          "providerId": "hark",
+          "accountUuid": "00000000-0000-4000-8000-000000000062",
+          "threadUrl": "https://app.hark.com/chat/1",
+          "messages": []
+        },
+        {
+          "providerId": "muse",
+          "accountUuid": "00000000-0000-4000-8000-000000000099",
+          "messages": []
+        }
+      ]
+    });
+
+    let (store, _) = migrate_from_value(raw).expect("migrate lightweight direct chats");
+    assert!(!store.accounts[0].lightweight_chat);
+    assert!(store.accounts[1].lightweight_chat);
+    assert!(store.accounts[2].lightweight_chat);
+    assert_eq!(store.cue_direct_chats.len(), 2);
+    assert_eq!(store.cue_direct_chats[0].provider_id, None);
+    assert_eq!(
+      store.cue_direct_chats[1].provider_id,
+      Some(crate::providers::ProviderId::hark())
+    );
   }
 }

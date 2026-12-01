@@ -1,6 +1,6 @@
 [package]
 name = "multi-agent-account-manager"
-version = "0.2.4"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.85"
 
@@ -27,12 +27,19 @@ base64 = "0.22"
 rand = "0.8"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 if-addrs = "0.13"
+snow = "0.9"
+futures-util = "0.3"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "=2.12.6", features = ["unstable", "tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2.3.2"
 open = "5"
-reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy", "json", "query"] }
+tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "json", "query"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 arboard = { version = "3.6.1", default-features = false }
@@ -40,7 +47,7 @@ arboard = { version = "3.6.1", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSError", "NSHTTPCookie", "NSString", "NSUUID", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDictionary", "NSError", "NSHTTPCookie", "NSString", "NSUUID", "block2"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSView", "NSResponder"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["objc2-app-kit", "WKHTTPCookieStore", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "block2"] }
 

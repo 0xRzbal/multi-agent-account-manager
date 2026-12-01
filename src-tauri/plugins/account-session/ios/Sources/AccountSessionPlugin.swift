@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import Tauri
 import UIKit
@@ -39,12 +40,25 @@ private struct DeleteProfileArgs: Decodable {
 private struct CopyProfileCookieArgs: Decodable {
   let uuid: String
   let url: String
+  let text: String?
+}
+
+private struct MobileCookieSpecArg: Decodable {
+  let name: String
+  let value: String
+  let domain: String
+  let path: String
+  let secure: Bool
+  let httpOnly: Bool
+  let sameSite: String?
+  let maxAgeSecs: Int64?
 }
 
 private struct ImportProfileCookiesArgs: Decodable {
   let uuid: String
   let url: String
   let cookies: [String]
+  let cookieSpecs: [MobileCookieSpecArg]?
 }
 
 private struct ExportProfileCookiesArgs: Decodable {
@@ -70,6 +84,16 @@ private struct ExportProfileCookiesResult: Encodable {
 
 private struct OpenExternalUrlArgs: Decodable {
   let url: String
+}
+
+private struct AuthenticateWebSessionArgs: Decodable {
+  let url: String
+  let callbackScheme: String
+  let ephemeral: Bool?
+}
+
+private struct AuthenticateWebSessionResult: Encodable {
+  let callbackUrl: String
 }
 
 private struct FetchTextArgs: Decodable {
@@ -262,6 +286,16 @@ public class AccountSessionPlugin: Plugin {
   @objc public func copyProfileCookie(_ invoke: Invoke) {
     do {
       let args = try invoke.parseArgs(CopyProfileCookieArgs.self)
+      if let text = args.text, !text.isEmpty {
+        DispatchQueue.main.async {
+          UIPasteboard.general.setItems(
+            [["public.utf8-plain-text": text]],
+            options: [.localOnly: true]
+          )
+          invoke.resolve()
+        }
+        return
+      }
       guard #available(iOS 17.0, *) else {
         invoke.reject("Cookie 隔离需要 iOS 17.0 及以上系统")
         return
@@ -320,27 +354,85 @@ public class AccountSessionPlugin: Plugin {
       DispatchQueue.main.async {
         let store = WKWebsiteDataStore(forIdentifier: parsedUuid)
         var parsedCookies: [HTTPCookie] = []
-        for header in args.cookies {
-          let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
-          if trimmed.isEmpty { continue }
-          let targetUrl = Self.resolveTargetUrl(fromSetCookieHeader: trimmed, fallback: defaultUrl)
-          let list = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": trimmed], for: targetUrl)
-          parsedCookies.append(contentsOf: list)
+        var replaceConflicts: [(String, String)] = []
+        if let specs = args.cookieSpecs, !specs.isEmpty {
+          for spec in specs {
+            let name = spec.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty { continue }
+            let path = spec.path.isEmpty ? "/" : spec.path
+            let domain = spec.domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if domain.isEmpty { continue }
+            if domain.hasPrefix(".") {
+              replaceConflicts.append((name, String(domain.dropFirst())))
+            } else {
+              replaceConflicts.append((name, "." + domain))
+            }
+            let ttl = min(max(spec.maxAgeSecs ?? 604800, 60), 365 * 86400)
+            var props: [HTTPCookiePropertyKey: Any] = [
+              .name: name,
+              .value: spec.value,
+              .path: path,
+              .domain: domain,
+              .expires: Date(timeIntervalSinceNow: TimeInterval(ttl)),
+            ]
+            if spec.secure {
+              props[.secure] = "TRUE"
+            }
+            if spec.httpOnly {
+              props[HTTPCookiePropertyKey("HttpOnly")] = "TRUE"
+            }
+            if let ss = spec.sameSite?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+              if ss == "lax" {
+                props[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax
+              } else if ss == "strict" {
+                props[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict
+              }
+            }
+            if let ck = HTTPCookie(properties: props) {
+              parsedCookies.append(ck)
+            }
+          }
+        } else {
+          for header in args.cookies {
+            let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+            let targetUrl = Self.resolveTargetUrl(fromSetCookieHeader: trimmed, fallback: defaultUrl)
+            let list = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": trimmed], for: targetUrl)
+            parsedCookies.append(contentsOf: list)
+          }
         }
         if parsedCookies.isEmpty {
           invoke.reject("未生成可写入 iOS 容器的 Cookie，请检查粘贴格式")
           return
         }
 
-        let group = DispatchGroup()
-        for cookie in parsedCookies {
-          group.enter()
-          store.httpCookieStore.setCookie(cookie) {
-            group.leave()
+        store.httpCookieStore.getAllCookies { existing in
+          let deleteGroup = DispatchGroup()
+          for old in existing {
+            let oldName = old.name
+            let oldDom = old.domain.lowercased()
+            if replaceConflicts.contains(where: { $0.0 == oldName && $0.1 == oldDom }) {
+              deleteGroup.enter()
+              store.httpCookieStore.delete(old) {
+                deleteGroup.leave()
+              }
+            }
           }
-        }
-        group.notify(queue: .main) {
-          invoke.resolve()
+          deleteGroup.notify(queue: .main) {
+            let setGroup = DispatchGroup()
+            for cookie in parsedCookies {
+              setGroup.enter()
+              store.httpCookieStore.setCookie(cookie) {
+                setGroup.leave()
+              }
+            }
+            setGroup.notify(queue: .main) {
+              store.httpCookieStore.getAllCookies { _ in
+                _ = store
+                invoke.resolve()
+              }
+            }
+          }
         }
       }
     } catch {
@@ -383,6 +475,12 @@ public class AccountSessionPlugin: Plugin {
                 maxAge = min(secs, 365 * 86400)
               }
             }
+            var sameSite: String? = nil
+            if let ss = cookie.sameSitePolicy?.rawValue.lowercased() {
+              if ss == "lax" || ss == "strict" {
+                sameSite = ss
+              }
+            }
             items.append(ExportedCookieItem(
               name: cookie.name,
               value: cookie.value,
@@ -390,7 +488,7 @@ public class AccountSessionPlugin: Plugin {
               path: cookie.path.isEmpty ? "/" : cookie.path,
               secure: cookie.isSecure,
               httpOnly: cookie.isHTTPOnly,
-              sameSite: nil,
+              sameSite: sameSite,
               maxAgeSecs: maxAge
             ))
           }
@@ -422,6 +520,70 @@ public class AccountSessionPlugin: Plugin {
       }
     } catch {
       invoke.reject("无效的外部链接参数")
+    }
+  }
+
+  private var activeAuthSession: ASWebAuthenticationSession?
+  private var activeAuthAnchor: IosWebAuthPresentationAnchor?
+
+  @objc public func authenticateWebSession(_ invoke: Invoke) {
+    do {
+      let args = try invoke.parseArgs(AuthenticateWebSessionArgs.self)
+      guard let url = URL(string: args.url), url.scheme?.lowercased() == "https" else {
+        invoke.reject("无效的认证地址")
+        return
+      }
+      let scheme = args.callbackScheme.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !scheme.isEmpty else {
+        invoke.reject("无效的回调 Scheme")
+        return
+      }
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else {
+          invoke.reject("插件已释放")
+          return
+        }
+        let anchorWindow = UIApplication.shared.connectedScenes
+          .compactMap { $0 as? UIWindowScene }
+          .flatMap { $0.windows }
+          .first { $0.isKeyWindow }
+          ?? UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first
+        let anchor = IosWebAuthPresentationAnchor(window: anchorWindow)
+        let session = ASWebAuthenticationSession(
+          url: url,
+          callbackURLScheme: scheme
+        ) { [weak self] callbackURL, error in
+          DispatchQueue.main.async {
+            self?.activeAuthSession = nil
+            self?.activeAuthAnchor = nil
+          }
+          if let callbackURL = callbackURL {
+            invoke.resolve(AuthenticateWebSessionResult(callbackUrl: callbackURL.absoluteString))
+            return
+          }
+          if let nsErr = error as NSError?,
+             nsErr.domain == ASWebAuthenticationSessionErrorDomain,
+             nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+            invoke.reject("已取消 Cue 系统浏览器登录")
+            return
+          }
+          invoke.reject("系统浏览器登录失败: \(error?.localizedDescription ?? "未知错误")")
+        }
+        session.presentationContextProvider = anchor
+        session.prefersEphemeralWebBrowserSession = args.ephemeral ?? true
+        self.activeAuthAnchor = anchor
+        self.activeAuthSession = session
+        if !session.start() {
+          self.activeAuthSession = nil
+          self.activeAuthAnchor = nil
+          invoke.reject("无法拉起 iOS 系统登录窗")
+        }
+      }
+    } catch {
+      invoke.reject("解析系统认证参数失败")
     }
   }
 
@@ -610,6 +772,21 @@ private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
     completionHandler: @escaping (URLRequest?) -> Void
   ) {
     completionHandler(nil)
+  }
+}
+
+private final class IosWebAuthPresentationAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+  private weak var window: UIWindow?
+
+  init(window: UIWindow?) {
+    self.window = window
+  }
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    if let window = window {
+      return window
+    }
+    return UIWindow()
   }
 }
 

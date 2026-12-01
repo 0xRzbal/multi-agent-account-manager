@@ -32,6 +32,7 @@ export interface AppSettings {
   autoApprove: boolean;
   isolateSameProxyKeepAlive: boolean;
   silentSyncIntervalMins: number;
+  enableProtocolTransport?: boolean;
   webdav?: WebDavConfig;
 }
 
@@ -55,6 +56,13 @@ export interface QuotaDetail {
   extraUsedPercent: number | null;
 }
 
+export interface ProxyPool {
+  id: string;
+  name: string;
+  proxies: string[];
+  timezone: string | null;
+}
+
 export interface AccountRecord {
   providerId: ProviderId;
   uuid: string;
@@ -62,6 +70,7 @@ export interface AccountRecord {
   createdAtMs: number;
   autoAlias: boolean;
   proxyUrl: string | null;
+  proxyPoolId?: string | null;
   timezone: string | null;
   avatarUrl: string | null;
   quotaText: string | null;
@@ -70,6 +79,7 @@ export interface AccountRecord {
   authState: AuthState;
   cookieExpiresAtMs: number | null;
   cookieSessionOnly: boolean;
+  lightweightChat?: boolean;
 }
 
 export interface ConflictItem {
@@ -81,6 +91,7 @@ export type GroupReplyStatus =
   | "queued"
   | "sending"
   | "streaming"
+  | "waiting_approval"
   | "done"
   | "needs_auth"
   | "error";
@@ -146,6 +157,37 @@ export interface SiteAdaptersSnapshot {
   overrideJson: string;
 }
 
+export interface GroupMediaAttachment {
+  kind: "image" | "video" | "file" | string;
+  url: string;
+  mimeType?: string | null;
+  name?: string | null;
+}
+
+export interface DirectApprovalOption {
+  label: string;
+  decision: string;
+  destructive: boolean;
+}
+
+export interface DirectApprovalRequest {
+  provider: string;
+  approvalId: string;
+  conversationId?: string | null;
+  dispatchId?: string | null;
+  displayHint?: string | null;
+  messageRevision?: number | null;
+  summary: string;
+  options: DirectApprovalOption[];
+}
+
+export interface DirectUploadAttachment {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+  size: number;
+}
+
 export interface GroupChatMessage {
   id: string;
   role: "user" | "assistant" | string;
@@ -159,6 +201,8 @@ export interface GroupChatMessage {
   stageLabel?: string | null;
   hopDepth?: number;
   autoRoutedChannel?: string | null;
+  media?: GroupMediaAttachment[];
+  pendingApproval?: DirectApprovalRequest | null;
 }
 
 export interface GroupChatRecord {
@@ -173,6 +217,13 @@ export interface GroupChatRecord {
   workflowMode?: GroupWorkflowMode;
   maxRelayHops?: number;
   threadBindings?: GroupThreadBinding[];
+}
+
+export interface CueDirectChatRecord {
+  providerId?: ProviderId | null;
+  accountUuid: string;
+  threadUrl?: string | null;
+  messages: GroupChatMessage[];
 }
 
 export interface AccountPageError {
@@ -200,8 +251,13 @@ export interface ManagerSnapshot {
   groupChats: GroupChatRecord[];
   activeGroupId: string | null;
   externalAgents: ExternalAgentRecord[];
+  cueDirectChats?: CueDirectChatRecord[];
+  proxyPools?: ProxyPool[];
   accountErrors?: AccountPageError[];
+  cueBrowserWaitingUuid?: string | null;
+  harkBrowserWaitingUuid?: string | null;
   officialRelayUrl?: string | null;
+  protocolCaptureEnabled?: boolean;
 }
 
 export interface UpdateCheckResult {

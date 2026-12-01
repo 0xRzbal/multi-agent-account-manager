@@ -227,13 +227,32 @@ pub async fn delete_profile(app: &AppHandle, uuid: &str) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-pub async fn copy_profile_cookie(app: &AppHandle, uuid: &str, url: &str) -> Result<(), String> {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileImportedCookie {
+  pub name: String,
+  pub value: String,
+  pub domain: String,
+  pub path: String,
+  pub secure: bool,
+  pub http_only: bool,
+  pub same_site: Option<String>,
+  pub max_age_secs: Option<i64>,
+}
+
+#[cfg(mobile)]
+pub async fn copy_profile_cookie(
+  app: &AppHandle,
+  uuid: &str,
+  url: &str,
+  text: Option<String>,
+) -> Result<(), String> {
   let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
   bridge
     .0
     .run_mobile_plugin_async::<serde_json::Value>(
       "copyProfileCookie",
-      serde_json::json!({ "uuid": uuid, "url": url }),
+      serde_json::json!({ "uuid": uuid, "url": url, "text": text }),
     )
     .await
     .map(|_| ())
@@ -246,13 +265,19 @@ pub async fn import_profile_cookies(
   uuid: &str,
   url: &str,
   cookies: Vec<String>,
+  cookie_specs: Vec<MobileImportedCookie>,
 ) -> Result<(), String> {
   let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
   bridge
     .0
     .run_mobile_plugin_async::<serde_json::Value>(
       "importProfileCookies",
-      serde_json::json!({ "uuid": uuid, "url": url, "cookies": cookies }),
+      serde_json::json!({
+        "uuid": uuid,
+        "url": url,
+        "cookies": cookies,
+        "cookieSpecs": cookie_specs,
+      }),
     )
     .await
     .map(|_| ())
@@ -311,6 +336,36 @@ pub async fn open_external_url(app: &AppHandle, url: &str) -> Result<(), String>
     .await
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MobileWebAuthResponse {
+  callback_url: String,
+}
+
+#[cfg(target_os = "ios")]
+pub async fn authenticate_web_session(
+  app: &AppHandle,
+  url: &str,
+  callback_scheme: &str,
+  ephemeral: bool,
+) -> Result<String, String> {
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  let resp: MobileWebAuthResponse = bridge
+    .0
+    .run_mobile_plugin_async(
+      "authenticateWebSession",
+      serde_json::json!({
+        "url": url,
+        "callbackScheme": callback_scheme,
+        "ephemeral": ephemeral,
+      }),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+  Ok(resp.callback_url)
 }
 
 #[cfg(mobile)]
