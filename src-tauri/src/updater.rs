@@ -281,7 +281,7 @@ fn extract_sha256_digest(raw: Option<&str>) -> Option<String> {
 
 #[cfg(desktop)]
 fn build_http_client(user_agent: &str, timeout_secs: u64) -> Result<reqwest::Client, String> {
-  reqwest::Client::builder()
+  crate::platform::new_reqwest_client_builder()
     .user_agent(user_agent)
     .connect_timeout(std::time::Duration::from_secs(15))
     .timeout(std::time::Duration::from_secs(timeout_secs))

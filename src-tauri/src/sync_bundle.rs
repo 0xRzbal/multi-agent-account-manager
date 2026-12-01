@@ -899,7 +899,7 @@ async fn relay_http_request(
   #[cfg(desktop)]
   {
     let _ = app;
-    let client = reqwest::Client::builder()
+    let client = crate::platform::new_reqwest_client_builder()
       .user_agent("MultiAgentAccountManager/0.2")
       .https_only(true)
       .redirect(reqwest::redirect::Policy::none())
@@ -1105,7 +1105,7 @@ async fn webdav_http_request(
   #[cfg(desktop)]
   {
     let _ = app;
-    let client = reqwest::Client::builder()
+    let client = crate::platform::new_reqwest_client_builder()
       .user_agent("MultiAgentAccountManager/0.2")
       .redirect(reqwest::redirect::Policy::none())
       .connect_timeout(Duration::from_secs(15))

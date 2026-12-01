@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "multi-agent-account-manager"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes-gcm",
  "arboard",
@@ -2422,6 +2422,7 @@ dependencies = [
  "qrcode",
  "rand 0.8.8",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2435,6 +2436,7 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "uuid",
+ "webpki-roots 1.0.9",
  "webview2-com",
  "windows",
  "wry",

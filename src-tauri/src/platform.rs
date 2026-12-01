@@ -3217,6 +3217,27 @@ pub struct ProxyTestResult {
   pub message: String,
 }
 
+pub fn new_reqwest_client_builder() -> reqwest::ClientBuilder {
+  #[cfg(target_os = "android")]
+  {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let mut tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+      rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("valid default TLS versions")
+    .with_root_certificates(root_store)
+    .with_no_client_auth();
+    tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    return reqwest::Client::builder().tls_backend_preconfigured(tls);
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    reqwest::Client::builder()
+  }
+}
+
 pub async fn test_account_proxy(target_url: &str, raw_proxy: &str) -> Result<ProxyTestResult, String> {
   let proxy_opt = parse_account_proxy(raw_proxy)?;
   let parsed_target = url::Url::parse(target_url.trim())
@@ -3228,7 +3249,7 @@ pub async fn test_account_proxy(target_url: &str, raw_proxy: &str) -> Result<Pro
     .to_string();
   let used_proxy = proxy_opt.is_some();
 
-  let mut builder = reqwest::Client::builder()
+  let mut builder = new_reqwest_client_builder()
     .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
     .connect_timeout(std::time::Duration::from_secs(6))
     .timeout(std::time::Duration::from_secs(10))

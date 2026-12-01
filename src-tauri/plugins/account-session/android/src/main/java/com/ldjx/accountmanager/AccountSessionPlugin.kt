@@ -169,50 +169,58 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun openAccountSession(invoke: Invoke) {
-        val args = invoke.parseArgs(OpenSessionArgs::class.java)
-        activity.runOnUiThread {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                invoke.reject("系统 WebView 不支持 MULTI_PROFILE")
-                return@runOnUiThread
-            }
-            if (args.isColdStart) {
-                val allNames = ProfileStore.getInstance().allProfileNames
-                if (!allNames.contains(args.uuid)) {
-                    invoke.reject("已提交账号的 Profile 不存在")
-                    return@runOnUiThread
+        try {
+            val args = invoke.parseArgs(OpenSessionArgs::class.java)
+            activity.runOnUiThread {
+                try {
+                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                        invoke.reject("系统 WebView 不支持 MULTI_PROFILE")
+                        return@runOnUiThread
+                    }
+                    if (args.isColdStart) {
+                        val allNames = ProfileStore.getInstance().allProfileNames
+                        if (!allNames.contains(args.uuid)) {
+                            invoke.reject("已提交账号的 Profile 不存在")
+                            return@runOnUiThread
+                        }
+                    }
+
+                    val spec = AndroidAccountSessionSpec(
+                        providerId = args.providerId,
+                        providerName = args.providerName,
+                        uuid = args.uuid,
+                        alias = args.alias,
+                        autoAlias = args.autoAlias,
+                        entryUrl = args.entryUrl,
+                        allowedHosts = args.allowedHosts.toList(),
+                        timezone = args.timezone,
+                        timezoneInitScript = args.timezoneInitScript,
+                        proxyUrl = args.proxyUrl,
+                        switchSeq = args.switchSeq,
+                        viewInstanceId = args.viewInstanceId,
+                        isColdStart = args.isColdStart,
+                    )
+
+                    val existing = AccountSessionCoordinator.beginSession(spec)
+                    if (!AccountSessionCoordinator.isCurrent(spec.switchSeq, spec.viewInstanceId)) {
+                        invoke.reject("切换请求已过期")
+                        return@runOnUiThread
+                    }
+                    if (existing != null && !existing.isFinishing && !existing.isDestroyed) {
+                        existing.bindSessionSpec(spec)
+                    } else {
+                        val intent = Intent(activity, AccountWebActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        activity.startActivity(intent)
+                    }
+                    invoke.resolve(JSObject())
+                } catch (t: Throwable) {
+                    invoke.reject("打开账号会话失败: ${t.message ?: t.javaClass.simpleName}")
                 }
             }
-
-            val spec = AndroidAccountSessionSpec(
-                providerId = args.providerId,
-                providerName = args.providerName,
-                uuid = args.uuid,
-                alias = args.alias,
-                autoAlias = args.autoAlias,
-                entryUrl = args.entryUrl,
-                allowedHosts = args.allowedHosts.toList(),
-                timezone = args.timezone,
-                timezoneInitScript = args.timezoneInitScript,
-                proxyUrl = args.proxyUrl,
-                switchSeq = args.switchSeq,
-                viewInstanceId = args.viewInstanceId,
-                isColdStart = args.isColdStart,
-            )
-
-            val existing = AccountSessionCoordinator.beginSession(spec)
-            if (!AccountSessionCoordinator.isCurrent(spec.switchSeq, spec.viewInstanceId)) {
-                invoke.reject("切换请求已过期")
-                return@runOnUiThread
-            }
-            if (existing != null && !existing.isFinishing && !existing.isDestroyed) {
-                existing.bindSessionSpec(spec)
-            } else {
-                val intent = Intent(activity, AccountWebActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-                activity.startActivity(intent)
-            }
-            invoke.resolve(JSObject())
+        } catch (t: Throwable) {
+            invoke.reject("打开账号会话失败: ${t.message ?: t.javaClass.simpleName}")
         }
     }
 

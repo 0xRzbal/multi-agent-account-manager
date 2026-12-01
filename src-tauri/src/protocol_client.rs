@@ -52,7 +52,7 @@ pub fn build_protocol_http_client(
     }
   }
 
-  let mut builder = reqwest::Client::builder()
+  let mut builder = crate::platform::new_reqwest_client_builder()
     .user_agent(CHROME_UA)
     .connect_timeout(Duration::from_secs(10))
     .timeout(Duration::from_secs(timeout_secs));

@@ -10230,6 +10230,7 @@ impl SessionManager {
         .map(|mut cloned| {
           if !include_proxy {
             cloned.proxy_url = None;
+            cloned.proxy_pool_id = None;
           }
           cloned
         })
@@ -10475,11 +10476,17 @@ impl SessionManager {
           updated_accounts += 1;
         } else {
           let mut rec = incoming;
-          rec.proxy_url = if include_proxy && platform::SUPPORTS_ACCOUNT_PROXY {
-            proxy_valid
+          if include_proxy && platform::SUPPORTS_ACCOUNT_PROXY {
+            rec.proxy_url = proxy_valid;
+            if let Some(ref pid) = rec.proxy_pool_id {
+              if !locked.store.proxy_pools.iter().any(|p| p.id == *pid) {
+                rec.proxy_pool_id = None;
+              }
+            }
           } else {
-            None
-          };
+            rec.proxy_url = None;
+            rec.proxy_pool_id = None;
+          }
           rec.timezone = tz_valid;
           rec.auth_state = AuthState::Unknown;
           rec.cookie_expires_at_ms = None;
@@ -13391,28 +13398,14 @@ impl SessionManager {
       .timezone
       .as_deref()
       .map(platform::build_timezone_override_init_js);
-    let resolved_mobile_proxy = account
-      .proxy_pool_id
-      .as_deref()
-      .or(account.proxy_url.as_deref())
-      .and_then(|_| {
-        let guard_res = self.inner.try_lock();
-        guard_res.ok().and_then(|locked| {
-          Self::resolve_account_effective_proxy(&locked.store, &account)
-            .ok()
-            .flatten()
-            .map(|u| platform::format_account_proxy(&u))
-        })
-      })
-      .or_else(|| {
-        account
-          .proxy_url
-          .as_deref()
-          .and_then(|raw| platform::parse_account_proxy(raw).ok().flatten())
-          .map(|parsed| crate::proxy_bridge::resolve_local_http_proxy(&parsed).ok())
-          .flatten()
-          .map(|u| platform::format_account_proxy(&u))
-      });
+    let resolved_mobile_proxy = {
+      let locked = self.inner.lock().await;
+      Self::resolve_account_effective_proxy(&locked.store, &account)
+        .ok()
+        .flatten()
+    }
+    .and_then(|upstream| crate::proxy_bridge::resolve_local_http_proxy(&upstream).ok())
+    .map(|u| platform::format_account_proxy(&u));
     let payload = crate::platform::mobile::OpenMobileAccountPayload {
       provider_id: account.provider_id.as_str().to_string(),
       provider_name: spec.info.short_name,
