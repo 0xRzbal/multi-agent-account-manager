@@ -279,7 +279,6 @@ fn extract_sha256_digest(raw: Option<&str>) -> Option<String> {
   }
 }
 
-#[cfg(desktop)]
 fn build_http_client(user_agent: &str, timeout_secs: u64) -> Result<reqwest::Client, String> {
   crate::platform::new_reqwest_client_builder()
     .user_agent(user_agent)
@@ -932,4 +931,176 @@ pub async fn open_external_url(app: &AppHandle, raw_url: &str) -> Result<(), Str
   {
     crate::platform::mobile::open_external_url(app, parsed.as_str()).await
   }
+}
+
+const COMMUNITY_QR_JSON_URL: &str =
+  "https://raw.githubusercontent.com/ldjx7/multi-agent-account-manager/main/community.json";
+const COMMUNITY_DISCUSSIONS_URL: &str =
+  "https://github.com/ldjx7/multi-agent-account-manager/discussions";
+const MAX_QR_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+static COMMUNITY_QR_CACHE: tokio::sync::OnceCell<
+  tokio::sync::Mutex<Option<(std::time::Instant, CommunityQrInfo)>>,
+> = tokio::sync::OnceCell::const_new();
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityQrInfo {
+  pub title: String,
+  pub subtitle: String,
+  pub qr_data_url: Option<String>,
+  pub wechat_id: String,
+  pub group_tip: String,
+  pub github_url: String,
+  pub updated_at: Option<String>,
+  pub source: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteCommunityConfig {
+  title: Option<String>,
+  subtitle: Option<String>,
+  qr_url: Option<String>,
+  wechat_id: Option<String>,
+  group_tip: Option<String>,
+  github_url: Option<String>,
+  updated_at: Option<String>,
+}
+
+fn fallback_community_qr() -> CommunityQrInfo {
+  CommunityQrInfo {
+    title: "加入「叠号」AI交流群".to_string(),
+    subtitle: "问题反馈 · 许愿新 AI 平台适配 · 交流多账号玩法".to_string(),
+    qr_data_url: None,
+    wechat_id: "1134249277".to_string(),
+    group_tip: "使用手机 QQ 扫一扫加入群聊，或复制群号 1134249277 搜索加入。".to_string(),
+    github_url: COMMUNITY_DISCUSSIONS_URL.to_string(),
+    updated_at: None,
+    source: "fallback".to_string(),
+  }
+}
+
+fn detect_qr_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static str> {
+  if let Some(ct) = content_type {
+    let lower = ct.to_ascii_lowercase();
+    if lower.contains("image/png") {
+      return Some("image/png");
+    }
+    if lower.contains("image/jpeg") || lower.contains("image/jpg") {
+      return Some("image/jpeg");
+    }
+    if lower.contains("image/webp") {
+      return Some("image/webp");
+    }
+    if lower.contains("image/svg+xml") {
+      return Some("image/svg+xml");
+    }
+  }
+  if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    return Some("image/png");
+  }
+  if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+    return Some("image/jpeg");
+  }
+  if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+    return Some("image/webp");
+  }
+  None
+}
+
+async fn load_remote_community_qr() -> Result<CommunityQrInfo, String> {
+  let config_url = std::env::var("MAAM_COMMUNITY_QR_URL")
+    .ok()
+    .map(|v| v.trim().to_string())
+    .filter(|v| !v.is_empty())
+    .unwrap_or_else(|| COMMUNITY_QR_JSON_URL.to_string());
+  let parsed = Url::parse(&config_url).map_err(|_| "无效的交流群配置地址".to_string())?;
+  if parsed.scheme() != "https" {
+    return Err("仅支持 HTTPS 远程配置".to_string());
+  }
+
+  let client = build_http_client(&format!("multi-agent-account-manager/{}", env!("CARGO_PKG_VERSION")), 5)?;
+  let resp = client
+    .get(parsed)
+    .send()
+    .await
+    .map_err(|e| format!("拉取交流群配置失败: {e}"))?;
+  if !resp.status().is_success() {
+    return Err(format!("拉取交流群配置返回 {}", resp.status()));
+  }
+  let cfg = resp
+    .json::<RemoteCommunityConfig>()
+    .await
+    .map_err(|e| format!("解析交流群配置失败: {e}"))?;
+
+  let mut info = fallback_community_qr();
+  if let Some(v) = cfg.title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    info.title = v;
+  }
+  if let Some(v) = cfg.subtitle.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    info.subtitle = v;
+  }
+  if let Some(v) = cfg.wechat_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    info.wechat_id = v;
+  }
+  if let Some(v) = cfg.group_tip.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    info.group_tip = v;
+  }
+  if let Some(v) = cfg
+    .github_url
+    .map(|s| s.trim().to_string())
+    .filter(|s| Url::parse(s).is_ok_and(|u| u.scheme() == "https"))
+  {
+    info.github_url = v;
+  }
+  info.updated_at = cfg.updated_at.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+
+  if let Some(qr_url_raw) = cfg.qr_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    if let Ok(qr_url) = Url::parse(&qr_url_raw) {
+      if qr_url.scheme() == "https" {
+        if let Ok(img_resp) = client.get(qr_url).send().await {
+          if img_resp.status().is_success() {
+            let ct = img_resp
+              .headers()
+              .get(reqwest::header::CONTENT_TYPE)
+              .and_then(|v| v.to_str().ok())
+              .map(|s| s.to_string());
+            if let Ok(bytes) = img_resp.bytes().await {
+              if !bytes.is_empty() && bytes.len() <= MAX_QR_IMAGE_BYTES {
+                if let Some(mime) = detect_qr_mime(ct.as_deref(), &bytes) {
+                  use base64::Engine as _;
+                  let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                  info.qr_data_url = Some(format!("data:{mime};base64,{encoded}"));
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  info.source = "remote".to_string();
+  Ok(info)
+}
+
+pub async fn fetch_community_qr(force: bool) -> Result<CommunityQrInfo, String> {
+  let cache_lock = COMMUNITY_QR_CACHE
+    .get_or_init(|| async { tokio::sync::Mutex::new(None) })
+    .await;
+  if !force {
+    let guard = cache_lock.lock().await;
+    if let Some((fetched_at, ref cached)) = *guard {
+      if fetched_at.elapsed() < std::time::Duration::from_secs(600) {
+        return Ok(cached.clone());
+      }
+    }
+  }
+
+  let info = match load_remote_community_qr().await {
+    Ok(remote) => remote,
+    Err(_) => fallback_community_qr(),
+  };
+  let mut guard = cache_lock.lock().await;
+  *guard = Some((std::time::Instant::now(), info.clone()));
+  Ok(info)
 }

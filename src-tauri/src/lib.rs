@@ -4,6 +4,7 @@ mod protocol_client;
 mod protocol_cue;
 mod protocol_hark;
 mod protocol_muse;
+mod protocol_xiaodou;
 mod providers;
 mod proxy_bridge;
 mod session_manager;
@@ -167,6 +168,99 @@ async fn logout_cue_account(
 }
 
 #[tauri::command]
+async fn start_xiaodou_qr_login(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<session_manager::XiaodouQrStartResult, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以发起小豆扫码登录".to_string());
+  }
+  mgr.start_xiaodou_qr_login(&uuid).await
+}
+
+#[tauri::command]
+async fn poll_xiaodou_qr_login(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+  token: String,
+) -> Result<session_manager::XiaodouQrPollResult, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以轮询小豆扫码状态".to_string());
+  }
+  mgr.poll_xiaodou_qr_login(&app, &uuid, &token).await
+}
+
+#[tauri::command]
+async fn logout_xiaodou_account(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以退出小豆账号".to_string());
+  }
+  mgr.logout_xiaodou_account(&app, &uuid).await
+}
+
+#[tauri::command]
+async fn send_xiaodou_sms_code(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+  mobile: String,
+) -> Result<session_manager::XiaodouSmsSendResponse, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以发送小豆短信验证码".to_string());
+  }
+  mgr.send_xiaodou_sms_code(&uuid, &mobile).await
+}
+
+#[tauri::command]
+async fn login_xiaodou_sms_code(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+  mobile: String,
+  code: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以登录小豆账号".to_string());
+  }
+  mgr.login_xiaodou_sms_code(&app, &uuid, &mobile, &code).await
+}
+
+#[tauri::command]
+async fn open_xiaodou_sso_login(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以打开小豆认证窗口".to_string());
+  }
+  mgr.open_xiaodou_sso_login(&app, &uuid).await
+}
+
+#[tauri::command]
+async fn check_xiaodou_login_status(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以同步小豆登录态".to_string());
+  }
+  mgr.check_xiaodou_login_status(&app, &uuid).await
+}
+
+#[tauri::command]
 async fn cancel_cue_browser_waiting(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -181,6 +275,7 @@ async fn cancel_cue_browser_waiting(
 
 #[tauri::command]
 async fn reopen_hark_browser_login(
+  app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
   webview: tauri::Webview,
   uuid: String,
@@ -188,7 +283,7 @@ async fn reopen_hark_browser_login(
   if webview.label() != "manager" {
     return Err("仅账号管理页可以拉起 Hark 登录".to_string());
   }
-  mgr.reopen_hark_browser_login(&uuid).await
+  mgr.reopen_hark_browser_login(&app, &uuid).await
 }
 
 #[tauri::command]
@@ -423,6 +518,38 @@ async fn set_modal_active(
   active: bool,
 ) -> Result<ManagerSnapshot, String> {
   mgr.set_modal_active(&app, active).await
+}
+
+#[tauri::command]
+async fn set_desktop_drawer_open(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  open: bool,
+) -> Result<(), String> {
+  mgr.set_desktop_drawer_open(&app, open).await
+}
+
+#[tauri::command]
+async fn set_desktop_left_pane_width(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  width: f64,
+) -> Result<(), String> {
+  mgr.set_desktop_left_pane_width(&app, width).await
+}
+
+#[tauri::command]
+async fn set_app_theme(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  mode: String,
+  effective_dark: bool,
+) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以切换应用主题".to_string());
+  }
+  mgr.set_app_theme(&app, &mode, effective_dark).await
 }
 
 #[tauri::command]
@@ -1055,6 +1182,51 @@ async fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
   updater::open_external_url(&app, &url).await
 }
 
+#[tauri::command]
+async fn get_community_qr(force: Option<bool>) -> Result<updater::CommunityQrInfo, String> {
+  updater::fetch_community_qr(force.unwrap_or(false)).await
+}
+
+#[tauri::command]
+async fn window_control(
+  app: AppHandle,
+  webview: tauri::Webview,
+  action: String,
+) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以控制主窗口".to_string());
+  }
+  #[cfg(desktop)]
+  {
+    let Some(win) = app.get_window("main") else {
+      return Ok(());
+    };
+    match action.as_str() {
+      "start_dragging" => {
+        win.start_dragging().map_err(|e| format!("窗口拖拽失败: {e}"))?;
+      }
+      "minimize" => {
+        win.minimize().map_err(|e| format!("最小化失败: {e}"))?;
+      }
+      "toggle_maximize" => {
+        let max = win.is_maximized().unwrap_or(false);
+        if max {
+          win.unmaximize().map_err(|e| format!("还原窗口失败: {e}"))?;
+        } else {
+          win.maximize().map_err(|e| format!("最大化失败: {e}"))?;
+        }
+      }
+      "close" => {
+        win.close().map_err(|e| format!("关闭窗口失败: {e}"))?;
+      }
+      _ => {}
+    }
+  }
+  #[cfg(not(desktop))]
+  let _ = (app, action);
+  Ok(())
+}
+
 #[cfg(desktop)]
 fn resolve_default_app_data_dir() -> Option<std::path::PathBuf> {
   #[cfg(target_os = "macos")]
@@ -1181,11 +1353,17 @@ pub fn run() {
           })
           .build(app)?;
 
-        let main_window = tauri::window::WindowBuilder::new(app, "main")
+        let main_window_builder = tauri::window::WindowBuilder::new(app, "main")
           .title(APP_TITLE)
           .inner_size(1240.0, 800.0)
-          .min_inner_size(760.0, 520.0)
-          .build()?;
+          .min_inner_size(760.0, 520.0);
+        #[cfg(target_os = "macos")]
+        let main_window_builder = main_window_builder
+          .title_bar_style(tauri::TitleBarStyle::Overlay)
+          .hidden_title(true);
+        #[cfg(windows)]
+        let main_window_builder = main_window_builder.decorations(false);
+        let main_window = main_window_builder.build()?;
 
         let manager_builder =
           tauri::webview::WebviewBuilder::new("manager", tauri::WebviewUrl::App("index.html".into()))
@@ -1281,6 +1459,13 @@ pub fn run() {
       import_cue_token_or_cookies,
       refresh_cue_account_status,
       logout_cue_account,
+      start_xiaodou_qr_login,
+      poll_xiaodou_qr_login,
+      logout_xiaodou_account,
+      send_xiaodou_sms_code,
+      login_xiaodou_sms_code,
+      open_xiaodou_sso_login,
+      check_xiaodou_login_status,
       cancel_cue_browser_waiting,
       reopen_hark_browser_login,
       cancel_hark_browser_waiting,
@@ -1302,6 +1487,9 @@ pub fn run() {
       reveal_downloaded_file,
       switch_account,
       set_modal_active,
+      set_desktop_drawer_open,
+      set_desktop_left_pane_width,
+      set_app_theme,
       open_official_site,
       resolve_uuid_conflict,
       dismiss_notice,
@@ -1327,6 +1515,8 @@ pub fn run() {
       reset_site_adapter_overrides,
       check_for_updates,
       download_and_install_update,
+      get_community_qr,
+      window_control,
       open_external_url,
       export_sync_bundle,
       import_sync_bundle,

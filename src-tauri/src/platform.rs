@@ -915,6 +915,40 @@ pub fn raise_macos_webview_to_front(webview: &tauri::Webview) {
   });
 }
 
+#[cfg(windows)]
+pub fn raise_windows_webview_to_front(webview: &tauri::Webview) {
+  let _ = webview.with_webview(|platform_wv| unsafe {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+      SetWindowPos, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+      SWP_NOSIZE,
+    };
+
+    let mut hwnd = HWND::default();
+    if platform_wv.controller().ParentWindow(&mut hwnd).is_ok() && !hwnd.is_invalid() {
+      let _ = SetWindowPos(
+        hwnd,
+        Some(HWND_TOP),
+        0,
+        0,
+        0,
+        0,
+        SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
+      );
+    }
+  });
+}
+
+#[cfg(desktop)]
+pub fn raise_desktop_webview_to_front(webview: &tauri::Webview) {
+  #[cfg(target_os = "macos")]
+  raise_macos_webview_to_front(webview);
+  #[cfg(windows)]
+  raise_windows_webview_to_front(webview);
+  #[cfg(not(any(target_os = "macos", windows)))]
+  let _ = webview;
+}
+
 #[cfg(target_os = "macos")]
 pub async fn is_macos_webview_loading(webview: &tauri::Webview) -> bool {
   let (tx, rx) = tokio::sync::oneshot::channel();
@@ -2145,6 +2179,7 @@ fn is_provider_identity_email(email: &str) -> bool {
     || lower.ends_with("@hark.com")
     || lower.ends_with("@cue.im")
     || lower.ends_with("@manus.im")
+    || lower.ends_with("@doubao.com")
     || lower.ends_with("@meta.com")
     || lower.ends_with("@facebook.com")
 }
@@ -2460,7 +2495,7 @@ pub async fn delete_desktop_profile(
 #[cfg(desktop)]
 static CUE_CALLBACK_SERVER_ONCE: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 static HARK_CALLBACK_SERVER_ONCE: tokio::sync::OnceCell<u16> = tokio::sync::OnceCell::const_new();
 
 #[cfg(desktop)]
@@ -2790,7 +2825,6 @@ where
     .map(|_| ())
 }
 
-#[cfg(desktop)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HarkOAuthCallbackPayload {
   pub nonce: Option<String>,
@@ -2800,7 +2834,6 @@ pub struct HarkOAuthCallbackPayload {
   pub error: Option<String>,
 }
 
-#[cfg(desktop)]
 pub fn parse_hark_callback_request(raw_http: &str) -> Option<(bool, HarkOAuthCallbackPayload)> {
   let (head, body) = raw_http
     .split_once("\r\n\r\n")
@@ -2893,7 +2926,7 @@ pub fn parse_hark_callback_request(raw_http: &str) -> Option<(bool, HarkOAuthCal
   Some((false, payload))
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 pub async fn ensure_hark_callback_listener<F, Fut>(on_callback: F) -> Result<u16, String>
 where
   F: Fn(HarkOAuthCallbackPayload) -> Fut + Send + Sync + 'static,
@@ -2941,6 +2974,9 @@ where
                 .await;
               return;
             }
+            #[cfg(target_os = "android")]
+            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>叠号</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666;margin-bottom:20px\">正在自动返回「叠号」…</p><a href=\"hark-desktop://oauth-done\" style=\"display:inline-block;padding:10px 22px;background:#07c160;color:#fff;border-radius:8px;text-decoration:none;font-weight:600\">点击返回「叠号」</a><script>try{window.location.replace('hark-desktop://oauth-done');}catch(e){}setTimeout(function(){window.close()},500);</script></body></html>";
+            #[cfg(not(target_os = "android"))]
             let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>叠号</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666\">正在返回「叠号」，您可以关闭此页面。</p><script>setTimeout(function(){window.close()},500)</script></body></html>";
             let resp = format!(
               "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",

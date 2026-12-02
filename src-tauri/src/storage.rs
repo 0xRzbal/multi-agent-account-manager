@@ -344,6 +344,8 @@ pub struct GroupChatMessage {
   pub media: Vec<GroupMediaAttachment>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub pending_approval: Option<DirectApprovalRequest>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub remote_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,6 +381,8 @@ pub struct CueDirectChatRecord {
   pub account_uuid: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub thread_url: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub last_remote_event_id: Option<String>,
   #[serde(default)]
   pub messages: Vec<GroupChatMessage>,
 }
@@ -1015,6 +1019,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
             auto_routed_channel,
             media: Vec::new(),
             pending_approval,
+            remote_id: None,
           });
         }
       }

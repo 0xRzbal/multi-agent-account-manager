@@ -347,3 +347,14 @@ export interface WebDavPushResult {
   cookieAccountCount: number;
   sizeBytes: number;
 }
+
+export interface CommunityQrInfo {
+  title: string;
+  subtitle: string;
+  qrDataUrl: string | null;
+  wechatId: string;
+  groupTip: string;
+  githubUrl: string;
+  updatedAt: string | null;
+  source: string;
+}

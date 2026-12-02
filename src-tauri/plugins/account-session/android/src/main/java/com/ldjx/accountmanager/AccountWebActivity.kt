@@ -1,11 +1,13 @@
 package com.ldjx.accountmanager
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.content.MutableContextWrapper
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -47,6 +49,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -63,6 +66,8 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import java.net.URLDecoder
 import java.util.UUID
@@ -81,6 +86,9 @@ class AccountWebActivity : AppCompatActivity() {
     private lateinit var downloadBannerText: TextView
     private lateinit var downloadOpenBtn: Button
     private lateinit var downloadDirBtn: Button
+    private lateinit var fullscreenContainer: FrameLayout
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private var currentSpec: AndroidAccountSessionSpec? = null
     private var mainWebView: WebView? = null
@@ -91,6 +99,8 @@ class AccountWebActivity : AppCompatActivity() {
     private var closingFromManager: Boolean = false
     private var capturedIdentityHint: String? = null
     private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+    private var pendingWebPermissionAllowedResources: Array<String>? = null
     private val uiHandler = Handler(Looper.getMainLooper())
     private var identityProbeRunnable: Runnable? = null
     private var probeAwaitingConfirm: Boolean = false
@@ -150,6 +160,30 @@ class AccountWebActivity : AppCompatActivity() {
         callback.onReceiveValue(uris)
     }
 
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val req = pendingWebPermissionRequest ?: return@registerForActivityResult
+        val targetResources = pendingWebPermissionAllowedResources ?: emptyArray()
+        pendingWebPermissionRequest = null
+        pendingWebPermissionAllowedResources = null
+        val granted = targetResources.filter { res ->
+            when (res) {
+                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> true
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                else -> false
+            }
+        }.toTypedArray()
+        if (granted.isNotEmpty()) {
+            runCatching { req.grant(granted) }.onFailure { runCatching { req.deny() } }
+        } else {
+            runCatching { req.deny() }
+        }
+    }
+
     companion object {
         private const val QUOTA_HOOK_INIT_SCRIPT = """
             (() => {
@@ -159,7 +193,7 @@ class AccountWebActivity : AppCompatActivity() {
                 if (window.__maamNetHooked) return;
                 window.__maamNetHooked = true;
                 const initHost = (location.hostname || '').toLowerCase();
-                const isPrimaryHost = initHost === 'muse.ai' || initHost.endsWith('.muse.ai') || initHost === 'app.hark.com' || initHost.endsWith('.hark.com') || initHost === 'cue.im' || initHost.endsWith('.cue.im') || initHost === 'manus.im' || initHost.endsWith('.manus.im');
+                const isPrimaryHost = initHost === 'muse.ai' || initHost.endsWith('.muse.ai') || initHost === 'app.hark.com' || initHost.endsWith('.hark.com') || initHost === 'cue.im' || initHost.endsWith('.cue.im') || initHost === 'manus.im' || initHost.endsWith('.manus.im') || initHost === 'doubao.com' || initHost.endsWith('.doubao.com');
                 const setQuota = (text, pct) => {
                   if (!text) return;
                   const cleanPct = typeof pct === 'number' && Number.isFinite(pct)
@@ -452,7 +486,7 @@ class AccountWebActivity : AppCompatActivity() {
                       p.then((res) => {
                         try {
                           const ct = (res.headers && res.headers.get('content-type')) || '';
-                          if (ct.includes('json') || ct.includes('text')) {
+                          if (!ct.includes('event-stream') && !ct.includes('ndjson') && !ct.includes('stream') && (ct.includes('json') || ct.includes('text'))) {
                             res.clone().text().then(inspectText).catch(() => {});
                           }
                           if (reqUrl.includes('/api/messages') && initHost.endsWith('hark.com')) {
@@ -469,7 +503,8 @@ class AccountWebActivity : AppCompatActivity() {
                     };
                   }
                   const OrigWS = window.WebSocket;
-                  if (typeof OrigWS === 'function') {
+                  const skipWsHook = initHost === 'muse.ai' || initHost.endsWith('.muse.ai');
+                  if (!skipWsHook && typeof OrigWS === 'function') {
                     window.WebSocket = new Proxy(OrigWS, {
                       construct(target, args, newTarget) {
                         const ws = Reflect.construct(target, args, newTarget);
@@ -642,7 +677,7 @@ class AccountWebActivity : AppCompatActivity() {
                 const customBase = isCustom ? baseDomain(customHost) : '';
                 const isPrimary = isCustom
                   ? (matchesDomain(host, customHost) || matchesDomain(host, customBase))
-                  : (host === 'muse.ai' || host.endsWith('.muse.ai') || host === 'app.hark.com' || host.endsWith('.hark.com') || host === 'cue.im' || host.endsWith('.cue.im') || host === 'manus.im' || host.endsWith('.manus.im'));
+                  : (host === 'muse.ai' || host.endsWith('.muse.ai') || host === 'app.hark.com' || host.endsWith('.hark.com') || host === 'cue.im' || host.endsWith('.cue.im') || host === 'manus.im' || host.endsWith('.manus.im') || host === 'doubao.com' || host.endsWith('.doubao.com'));
                 const isExternalLoginHost =
                   host === 'meta.com' || host.endsWith('.meta.com') ||
                   host === 'facebook.com' || host.endsWith('.facebook.com') ||
@@ -715,6 +750,39 @@ class AccountWebActivity : AppCompatActivity() {
                 }
                 if (document.readyState !== 'complete') {
                   return makeLoading();
+                }
+                if (host === 'doubao.com' || host.endsWith('.doubao.com')) {
+                  const dbState = window.__maamDoubaoAuth || (window.__maamDoubaoAuth = { status: 'unknown', checkedAt: 0, inflight: false, name: '', avatar: '' });
+                  const nowTs = Date.now();
+                  if (!dbState.inflight && (!dbState.checkedAt || nowTs - dbState.checkedAt > 8000)) {
+                    dbState.inflight = true;
+                    const fetchFn = window.__maamOrigFetch || window.fetch;
+                    fetchFn.call(window, 'https://www.doubao.com/passport/account/info/v2/?aid=1068172', {
+                      credentials: 'include',
+                      cache: 'no-store'
+                    }).then(r => (r && r.ok ? r.json() : null)).then(j => {
+                      dbState.checkedAt = Date.now();
+                      const uid = j && j.data && j.data.user_id_str ? String(j.data.user_id_str).trim() : '';
+                      if (j && j.message === 'success' && uid) {
+                        dbState.status = 'ok';
+                        dbState.name = String(j.data.screen_name || j.data.name || j.data.mobile || '').trim();
+                        dbState.avatar = String(j.data.avatar_url || '').trim();
+                      } else {
+                        dbState.status = 'invalid';
+                      }
+                    }).catch(() => {
+                      dbState.checkedAt = Date.now();
+                    }).finally(() => {
+                      dbState.inflight = false;
+                    });
+                  }
+                  if (dbState.status === 'invalid') {
+                    return makeLoggedOut();
+                  }
+                  if (dbState.status !== 'ok') {
+                    return makeLoading();
+                  }
+                  return JSON.stringify({ auth: true, loggedOut: false, typed: dbState.name || typed, email: '', avatar: dbState.avatar || '', quotaText: '', quotaPct: null, quotaDetail: '' });
                 }
                 const bad = /^(support|privacy|help|legal|press|noreply|no-reply|info|security|contact|abuse|feedback|sales|terms)@/i;
                 const re = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
@@ -985,6 +1053,10 @@ class AccountWebActivity : AppCompatActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (customView != null) {
+                        hideFullscreenCustomView()
+                        return
+                    }
                     if (popupWebView != null) {
                         destroyPopupWebView()
                         return
@@ -1015,6 +1087,10 @@ class AccountWebActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val proxyRaw = currentSpec?.proxyUrl?.trim().orEmpty()
+        if (proxyRaw.isNotEmpty() && !proxyOverrideApplied) {
+            applyAndroidProxyIfNeeded(proxyRaw) {}
+        }
         mainWebView?.onResume()
         popupWebView?.onResume()
         if (mainInputEnabled) currentSpec?.let(::startIdentityProbeLoop)
@@ -1030,6 +1106,7 @@ class AccountWebActivity : AppCompatActivity() {
     override fun onDestroy() {
         val spec = currentSpec
         cancelDownloadBannerTimer()
+        cancelPendingWebPermissionRequest()
         releaseSessionViews()
         clearAndroidProxyOverride()
         downloadExecutor.shutdownNow()
@@ -1280,9 +1357,19 @@ class AccountWebActivity : AppCompatActivity() {
         downloadBannerRoot.addView(downloadDirBtn)
         downloadBannerRoot.addView(closeBannerBtn)
 
+        fullscreenContainer = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
         root.addView(column)
         root.addView(popupOverlayRoot)
         root.addView(downloadBannerRoot)
+        root.addView(fullscreenContainer)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val sysBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -1469,7 +1556,37 @@ class AccountWebActivity : AppCompatActivity() {
                 }
 
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    handleWebPermissionRequest(request)
+                    uiHandler.post { handleWebPermissionRequest(request) }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    if (pendingWebPermissionRequest === request) {
+                        pendingWebPermissionRequest = null
+                        pendingWebPermissionAllowedResources = null
+                    }
+                }
+
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    hideFullscreenCustomView()
+                    customView = view
+                    customViewCallback = callback
+                    fullscreenContainer.removeAllViews()
+                    fullscreenContainer.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
+                    fullscreenContainer.visibility = View.VISIBLE
+                }
+
+                override fun onHideCustomView() {
+                    hideFullscreenCustomView()
                 }
 
                 override fun onShowFileChooser(
@@ -1565,6 +1682,9 @@ class AccountWebActivity : AppCompatActivity() {
             if (isSupportedAndroidProxyRule(cleaned)) {
                 val cfg = ProxyConfig.Builder()
                     .addProxyRule(cleaned)
+                    .addBypassRule("localhost")
+                    .addBypassRule("127.0.0.1")
+                    .addBypassRule("[::1]")
                     .addBypassRule("tauri.localhost")
                     .addBypassRule("*.localhost")
                     .build()
@@ -1696,7 +1816,14 @@ class AccountWebActivity : AppCompatActivity() {
             }
 
             override fun onPermissionRequest(request: PermissionRequest) {
-                handleWebPermissionRequest(request)
+                uiHandler.post { handleWebPermissionRequest(request) }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingWebPermissionRequest === request) {
+                    pendingWebPermissionRequest = null
+                    pendingWebPermissionAllowedResources = null
+                }
             }
         }
 
@@ -1851,6 +1978,7 @@ class AccountWebActivity : AppCompatActivity() {
 
     fun closeAndFinishFromManager(keepPage: Boolean = false) {
         closingFromManager = true
+        clearAndroidProxyOverride()
         releaseSessionViews(keepPage)
         if (!isFinishing) {
             finish()
@@ -1860,6 +1988,7 @@ class AccountWebActivity : AppCompatActivity() {
     private fun returnToAccountList() {
         val spec = currentSpec
         closingFromManager = true
+        clearAndroidProxyOverride()
         releaseSessionViews(keepPage = true)
         if (spec != null) {
             AccountSessionCoordinator.emitActivityClosed(spec.switchSeq, spec.viewInstanceId)
@@ -1870,6 +1999,24 @@ class AccountWebActivity : AppCompatActivity() {
     private fun cancelPendingFileChooser() {
         pendingFilePathCallback?.onReceiveValue(null)
         pendingFilePathCallback = null
+    }
+
+    private fun cancelPendingWebPermissionRequest() {
+        pendingWebPermissionRequest?.let { req ->
+            runCatching { req.deny() }
+        }
+        pendingWebPermissionRequest = null
+        pendingWebPermissionAllowedResources = null
+    }
+
+    private fun hideFullscreenCustomView() {
+        val view = customView ?: return
+        val cb = customViewCallback
+        customView = null
+        customViewCallback = null
+        fullscreenContainer.removeView(view)
+        fullscreenContainer.visibility = View.GONE
+        runCatching { cb?.onCustomViewHidden() }
     }
 
     private fun destroyPopupWebView() {
@@ -1896,6 +2043,8 @@ class AccountWebActivity : AppCompatActivity() {
         committedAuthority = null
         stopIdentityProbeLoop()
         cancelPendingFileChooser()
+        cancelPendingWebPermissionRequest()
+        hideFullscreenCustomView()
         capturedIdentityHint = null
         mainInputEnabled = false
         destroyPopupWebView()
@@ -1937,6 +2086,8 @@ class AccountWebActivity : AppCompatActivity() {
                 allowFileAccess = false
                 allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 val cleanUa = sanitizeAndroidUserAgent(userAgentString)
                 if (cleanUa != userAgentString) {
@@ -1980,14 +2131,47 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     private fun handleWebPermissionRequest(request: PermissionRequest) {
-        val protectedOnly = request.resources
-            ?.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
-            ?.toTypedArray()
-        if (!protectedOnly.isNullOrEmpty()) {
-            request.grant(protectedOnly)
-        } else {
-            request.deny()
+        val spec = currentSpec
+        if (spec == null || isFinishing || isDestroyed) {
+            runCatching { request.deny() }
+            return
         }
+        val originTrusted = AccountSessionCoordinator.hostMatchesAllowed(request.origin, spec.allowedHosts)
+        val requested = request.resources ?: emptyArray()
+        val targetResources = ArrayList<String>()
+        for (res in requested) {
+            when (res) {
+                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> targetResources.add(res)
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE,
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                    if (originTrusted) targetResources.add(res)
+                }
+            }
+        }
+        if (targetResources.isEmpty()) {
+            runCatching { request.deny() }
+            return
+        }
+        val missingPerms = ArrayList<String>()
+        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in targetResources &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missingPerms.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in targetResources &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missingPerms.add(Manifest.permission.CAMERA)
+        }
+        if (missingPerms.isEmpty()) {
+            runCatching { request.grant(targetResources.toTypedArray()) }
+                .onFailure { runCatching { request.deny() } }
+            return
+        }
+        cancelPendingWebPermissionRequest()
+        pendingWebPermissionRequest = request
+        pendingWebPermissionAllowedResources = targetResources.toTypedArray()
+        mediaPermissionLauncher.launch(missingPerms.toTypedArray())
     }
 
     private fun decideMainFrameOverride(
@@ -2016,6 +2200,7 @@ class AccountWebActivity : AppCompatActivity() {
                 spec.switchSeq,
                 spec.viewInstanceId,
                 "Google OAuth 按政策需使用系统浏览器，请使用邮箱/手机号登录，或在账号设置中通过「导入 Cookie」载入登录态",
+                raw,
             )
             return true
         }
@@ -2092,6 +2277,22 @@ class AccountWebActivity : AppCompatActivity() {
         }
     }
 
+    private fun resolveJavaNetProxy(proxyUrl: String?): Proxy? {
+        val cleaned = proxyUrl?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        return runCatching {
+            val u = Uri.parse(cleaned)
+            val scheme = u.scheme?.lowercase().orEmpty()
+            val host = u.host?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val port = if (u.port > 0) u.port else return@runCatching null
+            when (scheme) {
+                "http", "https" -> Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
+                "socks", "socks4", "socks5" -> Proxy(Proxy.Type.SOCKS, InetSocketAddress(host, port))
+                else -> null
+            }
+        }.getOrNull()
+    }
+
     private fun startHttpDownload(
         sessionGen: Long,
         spec: AndroidAccountSessionSpec,
@@ -2102,6 +2303,7 @@ class AccountWebActivity : AppCompatActivity() {
         refererUrl: String?,
         profileCookieManager: android.webkit.CookieManager?,
     ) {
+        val downloadProxy = resolveJavaNetProxy(spec.proxyUrl)
         showDownloadStatus("正在下载：$initialName…", canOpen = false, showDir = false, isError = false, autoHide = false)
         downloadExecutor.execute {
             var conn: HttpURLConnection? = null
@@ -2114,7 +2316,12 @@ class AccountWebActivity : AppCompatActivity() {
                     if (scheme != "https" && scheme != "http") {
                         throw IllegalArgumentException("不支持的下载地址协议")
                     }
-                    val c = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    val rawConn = if (downloadProxy != null) {
+                        currentUrl.openConnection(downloadProxy)
+                    } else {
+                        currentUrl.openConnection()
+                    }
+                    val c = (rawConn as HttpURLConnection).apply {
                         connectTimeout = 20_000
                         readTimeout = 60_000
                         instanceFollowRedirects = false

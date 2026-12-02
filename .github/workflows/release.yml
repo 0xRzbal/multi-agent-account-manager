@@ -134,11 +134,34 @@ jobs:
       - name: Build test APK
         if: env.APK_VARIANT == 'debug'
         run: |
-          npm run tauri -- android build --debug --apk --ci
+          ok=0
+          for attempt in 1 2 3; do
+            if npm run tauri -- android build --debug --apk --ci; then
+              ok=1
+              break
+            fi
+            echo "Android debug APK build failed on attempt $attempt, retrying..." >&2
+            sleep 20
+          done
+          if [ "$ok" -ne 1 ]; then
+            exit 1
+          fi
           cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/account-manager-debug.apk"
       - name: Build release APK
         if: env.APK_VARIANT == 'release'
-        run: npm run tauri -- android build --apk --ci
+        run: |
+          ok=0
+          for attempt in 1 2 3; do
+            if npm run tauri -- android build --apk --ci; then
+              ok=1
+              break
+            fi
+            echo "Android release APK build failed on attempt $attempt, retrying..." >&2
+            sleep 20
+          done
+          if [ "$ok" -ne 1 ]; then
+            exit 1
+          fi
       - name: Sign release APK
         if: env.APK_VARIANT == 'release'
         env:

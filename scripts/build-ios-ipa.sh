@@ -84,6 +84,12 @@ if "        NSCameraUsageDescription:" not in text:
         "        NSLocalNetworkUsageDescription: 用于局域网多端加密同步账号与登录态\n        NSCameraUsageDescription: 用于扫描局域网同步二维码，快速导入账号与登录态\n",
         1,
     )
+if "        NSMicrophoneUsageDescription:" not in text:
+    text = text.replace(
+        "        NSCameraUsageDescription: 用于扫描局域网同步二维码，快速导入账号与登录态\n",
+        "        NSCameraUsageDescription: 用于扫描局域网同步二维码，快速导入账号与登录态\n        NSMicrophoneUsageDescription: 用于在 AI 助手页面中进行实时语音对话\n",
+        1,
+    )
 if "        NSAppTransportSecurity:" not in text:
     text = text.replace(
         "        LSRequiresIPhoneOS: true\n",
