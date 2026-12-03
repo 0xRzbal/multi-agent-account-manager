@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::sync::{OnceLock, RwLock};
 use url::Url;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -67,6 +68,10 @@ impl ProviderId {
     self.is_muse() || self.is_hark() || self.is_cue() || self.is_xiaodou()
   }
 
+  pub fn is_custom(&self) -> bool {
+    self.0.starts_with("custom-") && self.0.len() > "custom-".len()
+  }
+
   pub fn parse(value: &str) -> Option<Self> {
     let clean = value.trim().to_ascii_lowercase();
     if clean == "muse"
@@ -77,6 +82,16 @@ impl ProviderId {
       || clean == "cli"
     {
       Some(Self(clean))
+    } else if let Some(suffix) = clean.strip_prefix("custom-") {
+      if (2..=40).contains(&suffix.len())
+        && suffix
+          .bytes()
+          .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+      {
+        Some(Self(clean))
+      } else {
+        None
+      }
     } else {
       None
     }
@@ -95,6 +110,8 @@ pub struct ProviderInfo {
   pub homepage_url: String,
   pub callback_origins: Vec<String>,
   pub verified_methods: Vec<String>,
+  #[serde(default)]
+  pub is_custom: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +136,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
           "https://www.muse.ai".to_string(),
         ],
         verified_methods: vec!["email".to_string(), "phone".to_string()],
+        is_custom: false,
       },
       allowed_hosts: vec![
         "muse.ai".to_string(),
@@ -156,6 +174,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
           "phone".to_string(),
           "apple".to_string(),
         ],
+        is_custom: false,
       },
       allowed_hosts: vec![
         "app.hark.com".to_string(),
@@ -184,6 +203,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
           "google".to_string(),
           "apple".to_string(),
         ],
+        is_custom: false,
       },
       allowed_hosts: vec![
         "cue.im".to_string(),
@@ -213,6 +233,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
           "douyin".to_string(),
           "cookie".to_string(),
         ],
+        is_custom: false,
       },
       allowed_hosts: vec![
         "doubao.com".to_string(),
@@ -232,20 +253,86 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
   ]
 }
 
-pub fn resolve_provider(id: &ProviderId) -> Option<ProviderSpec> {
-  if !id.is_builtin() {
-    return None;
+static CUSTOM_PROVIDERS_REGISTRY: OnceLock<RwLock<Vec<ProviderSpec>>> = OnceLock::new();
+
+fn custom_registry() -> &'static RwLock<Vec<ProviderSpec>> {
+  CUSTOM_PROVIDERS_REGISTRY.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+pub fn sync_custom_providers(records: &[crate::storage::CustomProviderRecord]) {
+  let specs = records
+    .iter()
+    .filter_map(|rec| {
+      let id = ProviderId::parse(&rec.id).filter(|p| p.is_custom())?;
+      let parsed = Url::parse(rec.entry_url.trim()).ok()?;
+      if parsed.scheme() != "https" {
+        return None;
+      }
+      let host = parsed.host_str()?.trim().to_ascii_lowercase();
+      if host.is_empty() {
+        return None;
+      }
+      let origin = parsed.origin().ascii_serialization();
+      let mut allowed = vec![host];
+      for extra in &rec.allowed_hosts {
+        let clean = extra.trim().trim_start_matches('.').to_ascii_lowercase();
+        if !clean.is_empty() && !allowed.contains(&clean) {
+          allowed.push(clean);
+        }
+      }
+      if !allowed.iter().any(|h| h == "*") {
+        allowed.push("*".to_string());
+      }
+      let short_name = if rec.short_name.trim().is_empty() {
+        rec.name.trim().to_string()
+      } else {
+        rec.short_name.trim().to_string()
+      };
+      Some(ProviderSpec {
+        info: ProviderInfo {
+          id,
+          name: rec.name.trim().to_string(),
+          short_name,
+          enabled: true,
+          status_text: "自定义站点".to_string(),
+          entry_url: parsed.to_string(),
+          homepage_url: origin.clone(),
+          callback_origins: vec![origin],
+          verified_methods: vec!["email".to_string(), "cookie".to_string()],
+          is_custom: true,
+        },
+        allowed_hosts: allowed,
+      })
+    })
+    .collect::<Vec<_>>();
+  if let Ok(mut guard) = custom_registry().write() {
+    *guard = specs;
   }
-  builtin_provider_specs()
-    .into_iter()
-    .find(|p| &p.info.id == id)
+}
+
+pub fn resolve_provider(id: &ProviderId) -> Option<ProviderSpec> {
+  if id.is_builtin() {
+    return builtin_provider_specs()
+      .into_iter()
+      .find(|p| &p.info.id == id);
+  }
+  if id.is_custom() {
+    if let Ok(guard) = custom_registry().read() {
+      return guard.iter().find(|p| &p.info.id == id).cloned();
+    }
+  }
+  None
 }
 
 pub fn all_provider_infos() -> Vec<ProviderInfo> {
-  builtin_provider_specs()
+  let mut list: Vec<ProviderInfo> = builtin_provider_specs()
     .into_iter()
     .map(|p| p.info)
-    .collect()
+    .collect();
+  if let Ok(guard) = custom_registry().read() {
+    list.extend(guard.iter().map(|p| p.info.clone()));
+  }
+  list
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,7 +397,10 @@ pub fn classify_top_level_url(spec: &ProviderSpec, url: &Url, allow_blank: bool)
   if host_matches(host, "accounts.google.com") {
     return NavigationDecision::ExternalGoogleOAuth;
   }
-  if spec.allowed_hosts.iter().any(|allowed| host_matches(host, allowed))
+  if spec
+    .allowed_hosts
+    .iter()
+    .any(|allowed| allowed == "*" || host_matches(host, allowed))
     || is_embedded_widget_url(url, host)
   {
     NavigationDecision::AllowHttps

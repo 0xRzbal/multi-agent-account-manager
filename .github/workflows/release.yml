@@ -58,7 +58,9 @@ jobs:
         with:
           workspaces: ./src-tauri -> target
       - run: npm ci
-      - run: npm run tauri -- build ${{ matrix.build }} --ci
+      - name: Fetch sing-box sidecar binaries
+        run: node scripts/fetch-sing-box.mjs --targets ${{ matrix.targets }}
+      - run: npm run tauri -- build ${{ matrix.build }} --config src-tauri/tauri.desktop.conf.json --ci
       - name: Pack macOS DMG and update archive
         if: matrix.name == 'macOS'
         run: |
@@ -194,7 +196,7 @@ jobs:
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
-      IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+      IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     steps:
       - uses: actions/checkout@v7
         with:

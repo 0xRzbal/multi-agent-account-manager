@@ -26,6 +26,10 @@ fn default_webdav_filename() -> String {
   "maam-sync.maam".to_string()
 }
 
+fn default_auto_push_interval_mins() -> u16 {
+  10
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavConfig {
@@ -37,6 +41,22 @@ pub struct WebDavConfig {
   pub password: String,
   #[serde(default = "default_webdav_filename")]
   pub filename: String,
+  #[serde(default)]
+  pub auto_sync_enabled: bool,
+  #[serde(default = "default_true")]
+  pub auto_pull_on_startup: bool,
+  #[serde(default = "default_auto_push_interval_mins")]
+  pub auto_push_interval_mins: u16,
+  #[serde(default)]
+  pub auto_include_proxy: bool,
+  #[serde(default)]
+  pub sync_passphrase: String,
+  #[serde(default)]
+  pub last_sync_at_ms: u64,
+  #[serde(default)]
+  pub last_remote_exported_at_ms: u64,
+  #[serde(default)]
+  pub last_sync_status: String,
 }
 
 impl Default for WebDavConfig {
@@ -46,6 +66,14 @@ impl Default for WebDavConfig {
       username: String::new(),
       password: String::new(),
       filename: default_webdav_filename(),
+      auto_sync_enabled: false,
+      auto_pull_on_startup: true,
+      auto_push_interval_mins: default_auto_push_interval_mins(),
+      auto_include_proxy: false,
+      sync_passphrase: String::new(),
+      last_sync_at_ms: 0,
+      last_remote_exported_at_ms: 0,
+      last_sync_status: String::new(),
     }
   }
 }
@@ -76,6 +104,12 @@ pub struct AppSettings {
   pub silent_sync_interval_mins: u16,
   #[serde(default = "default_true")]
   pub enable_protocol_transport: bool,
+  #[serde(default = "default_true")]
+  pub reply_notification_enabled: bool,
+  #[serde(default = "default_true")]
+  pub reply_sound_enabled: bool,
+  #[serde(default)]
+  pub notify_only_when_background: bool,
   #[serde(default)]
   pub webdav: WebDavConfig,
 }
@@ -89,6 +123,9 @@ impl Default for AppSettings {
       isolate_same_proxy_keep_alive: true,
       silent_sync_interval_mins: default_silent_sync_interval_mins(),
       enable_protocol_transport: true,
+      reply_notification_enabled: true,
+      reply_sound_enabled: true,
+      notify_only_when_background: false,
       webdav: WebDavConfig::default(),
     }
   }
@@ -131,6 +168,27 @@ pub enum AuthState {
   LoggedOut,
 }
 
+fn default_sub_node_enabled() -> bool {
+  true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionNode {
+  pub id: String,
+  pub name: String,
+  pub protocol: String,
+  pub server: String,
+  pub port: u16,
+  pub outbound: serde_json::Value,
+  #[serde(default = "default_sub_node_enabled")]
+  pub enabled: bool,
+}
+
+fn default_proxy_pool_bypass_tun() -> bool {
+  true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyPool {
@@ -140,6 +198,16 @@ pub struct ProxyPool {
   pub proxies: Vec<String>,
   #[serde(default)]
   pub timezone: Option<String>,
+  #[serde(default)]
+  pub subscription_url: Option<String>,
+  #[serde(default)]
+  pub node_filter: Option<String>,
+  #[serde(default)]
+  pub subscription_nodes: Vec<SubscriptionNode>,
+  #[serde(default)]
+  pub subscription_updated_at_ms: Option<u64>,
+  #[serde(default = "default_proxy_pool_bypass_tun")]
+  pub bypass_tun: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +223,8 @@ pub struct AccountRecord {
   pub proxy_url: Option<String>,
   #[serde(default)]
   pub proxy_pool_id: Option<String>,
+  #[serde(default)]
+  pub proxy_pool_node_id: Option<String>,
   #[serde(default)]
   pub timezone: Option<String>,
   #[serde(default)]
@@ -375,6 +445,73 @@ pub struct GroupChatRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DirectChatTopic {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thread_url: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub last_remote_event_id: Option<String>,
+  #[serde(default)]
+  pub updated_at_ms: u64,
+  #[serde(default)]
+  pub messages: Vec<GroupChatMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptTemplate {
+  pub id: String,
+  pub shortcut: String,
+  pub title: String,
+  pub content: String,
+}
+
+pub fn default_prompt_templates() -> Vec<PromptTemplate> {
+  vec![
+    PromptTemplate {
+      id: "builtin-sum".to_string(),
+      shortcut: "sum".to_string(),
+      title: "总结核心要点".to_string(),
+      content: "请用条理清晰的分点方式总结以上内容的核心结论、关键数据与待办事项：\n".to_string(),
+    },
+    PromptTemplate {
+      id: "builtin-tr".to_string(),
+      shortcut: "tr".to_string(),
+      title: "中英专业翻译".to_string(),
+      content: "请将以下内容自然准确地翻译为简体中文（如原文已是中文则译为地道英文），保留专业术语：\n".to_string(),
+    },
+    PromptTemplate {
+      id: "builtin-code".to_string(),
+      shortcut: "code".to_string(),
+      title: "代码审查与优化".to_string(),
+      content: "请审查以下代码或报错信息，指出潜在 bug、性能隐患并给出直接可运行的修改方案：\n".to_string(),
+    },
+    PromptTemplate {
+      id: "builtin-polish".to_string(),
+      shortcut: "polish".to_string(),
+      title: "润色与精简表达".to_string(),
+      content: "请在不改变原意的前提下润色以下文案，使表达更简洁、专业且重点突出：\n".to_string(),
+    },
+  ]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomProviderRecord {
+  pub id: String,
+  pub name: String,
+  #[serde(default)]
+  pub short_name: String,
+  pub entry_url: String,
+  #[serde(default)]
+  pub allowed_hosts: Vec<String>,
+  #[serde(default)]
+  pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CueDirectChatRecord {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub provider_id: Option<ProviderId>,
@@ -383,6 +520,12 @@ pub struct CueDirectChatRecord {
   pub thread_url: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub last_remote_event_id: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub active_topic_id: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub active_topic_title: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub archived_topics: Vec<DirectChatTopic>,
   #[serde(default)]
   pub messages: Vec<GroupChatMessage>,
 }
@@ -403,6 +546,10 @@ pub struct AccountsStoreFile {
   #[serde(default)]
   pub proxy_pools: Vec<ProxyPool>,
   #[serde(default)]
+  pub custom_providers: Vec<CustomProviderRecord>,
+  #[serde(default = "default_prompt_templates")]
+  pub prompt_templates: Vec<PromptTemplate>,
+  #[serde(default)]
   pub settings: AppSettings,
 }
 
@@ -417,6 +564,8 @@ impl Default for AccountsStoreFile {
       external_agents: Vec::new(),
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
+      custom_providers: Vec::new(),
+      prompt_templates: default_prompt_templates(),
       settings: AppSettings::default(),
     }
   }
@@ -496,12 +645,90 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
   let mut dirty = file_version < STORE_VERSION;
   let is_legacy = dirty;
 
-  if let Some(v) = obj
+  let mut custom_providers = Vec::new();
+  let mut valid_custom_ids = HashSet::new();
+  if let Some(cp_arr) = obj
     .get("customProviders")
     .or_else(|| obj.get("custom_providers"))
+    .and_then(|v| v.as_array())
   {
-    if !v.is_null() {
-      dirty = true;
+    for cp_val in cp_arr {
+      if custom_providers.len() >= 30 {
+        dirty = true;
+        break;
+      }
+      let Some(cp_obj) = cp_val.as_object() else {
+        dirty = true;
+        continue;
+      };
+      let raw_id = cp_obj.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+      let Some(pid) = ProviderId::parse(raw_id).filter(|p| p.is_custom()) else {
+        dirty = true;
+        continue;
+      };
+      if !valid_custom_ids.insert(pid.as_str().to_string()) {
+        dirty = true;
+        continue;
+      }
+      let name = cp_obj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().chars().take(40).collect::<String>())
+        .unwrap_or_default();
+      let entry_url = cp_obj
+        .get("entryUrl")
+        .or_else(|| cp_obj.get("entry_url"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+      let Ok(parsed_url) = url::Url::parse(entry_url) else {
+        valid_custom_ids.remove(pid.as_str());
+        dirty = true;
+        continue;
+      };
+      if parsed_url.scheme() != "https" || parsed_url.host_str().is_none_or(|h| h.trim().is_empty()) {
+        valid_custom_ids.remove(pid.as_str());
+        dirty = true;
+        continue;
+      }
+      let short_name = cp_obj
+        .get("shortName")
+        .or_else(|| cp_obj.get("short_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().chars().take(16).collect::<String>())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| name.chars().take(12).collect());
+      if name.is_empty() {
+        valid_custom_ids.remove(pid.as_str());
+        dirty = true;
+        continue;
+      }
+      let allowed_hosts = cp_obj
+        .get("allowedHosts")
+        .or_else(|| cp_obj.get("allowed_hosts"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+          arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+      let created_at_ms = cp_obj
+        .get("createdAtMs")
+        .or_else(|| cp_obj.get("created_at_ms"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or_else(now_ms);
+      custom_providers.push(CustomProviderRecord {
+        id: pid.as_str().to_string(),
+        name,
+        short_name,
+        entry_url: parsed_url.to_string(),
+        allowed_hosts,
+        created_at_ms,
+      });
     }
   }
 
@@ -521,16 +748,19 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
       let provider_id = match item_obj.get("providerId").or_else(|| item_obj.get("provider_id")) {
         Some(v) => {
           let s = v.as_str().ok_or_else(|| "providerId 非法".to_string())?;
-          if s.trim().to_ascii_lowercase().starts_with("custom-") {
-            dirty = true;
-            continue;
+          match ProviderId::parse(s) {
+            Some(pid) => pid,
+            None if s.trim().to_ascii_lowercase().starts_with("custom-") => {
+              dirty = true;
+              continue;
+            }
+            None => return Err(format!("未知服务标识: {s}")),
           }
-          ProviderId::parse(s).ok_or_else(|| format!("未知服务标识: {s}"))?
         }
         None if is_legacy => ProviderId::muse(),
         None => return Err("新版配置账号缺少 providerId".to_string()),
       };
-      if !provider_id.is_builtin() {
+      if !provider_id.is_builtin() && !valid_custom_ids.contains(provider_id.as_str()) {
         dirty = true;
         continue;
       }
@@ -627,6 +857,17 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
+      let proxy_pool_node_id = if proxy_pool_id.is_some() {
+        item_obj
+          .get("proxyPoolNodeId")
+          .or_else(|| item_obj.get("proxy_pool_node_id"))
+          .and_then(|v| v.as_str())
+          .map(str::trim)
+          .filter(|s| !s.is_empty())
+          .map(ToString::to_string)
+      } else {
+        None
+      };
 
       accounts.push(AccountRecord {
         provider_id,
@@ -636,6 +877,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         auto_alias,
         proxy_url,
         proxy_pool_id,
+        proxy_pool_node_id,
         timezone,
         avatar_url,
         quota_text,
@@ -657,7 +899,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     .filter(|v| !v.is_null());
   let last_committed = last_committed_raw
     .and_then(parse_key_or_legacy_muse)
-    .filter(|k| k.provider_id.is_builtin());
+    .filter(|k| k.provider_id.is_builtin() || valid_custom_ids.contains(k.provider_id.as_str()));
   if last_committed_raw.is_some() && last_committed.is_none() {
     dirty = true;
   }
@@ -669,7 +911,9 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     .and_then(|v| v.as_array())
   {
     for v in arr {
-      if let Some(key) = parse_key_or_legacy_muse(v).filter(|k| k.provider_id.is_builtin()) {
+      if let Some(key) = parse_key_or_legacy_muse(v)
+        .filter(|k| k.provider_id.is_builtin() || valid_custom_ids.contains(k.provider_id.as_str()))
+      {
         if !pending_cleanup.contains(&key) {
           pending_cleanup.push(key);
         }
@@ -716,6 +960,34 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     {
       settings.silent_sync_interval_mins = interval.min(120) as u16;
     }
+    if let Some(proto) = settings_obj
+      .get("enableProtocolTransport")
+      .or_else(|| settings_obj.get("enable_protocol_transport"))
+      .and_then(|v| v.as_bool())
+    {
+      settings.enable_protocol_transport = proto;
+    }
+    if let Some(notif) = settings_obj
+      .get("replyNotificationEnabled")
+      .or_else(|| settings_obj.get("reply_notification_enabled"))
+      .and_then(|v| v.as_bool())
+    {
+      settings.reply_notification_enabled = notif;
+    }
+    if let Some(sound) = settings_obj
+      .get("replySoundEnabled")
+      .or_else(|| settings_obj.get("reply_sound_enabled"))
+      .and_then(|v| v.as_bool())
+    {
+      settings.reply_sound_enabled = sound;
+    }
+    if let Some(bg_only) = settings_obj
+      .get("notifyOnlyWhenBackground")
+      .or_else(|| settings_obj.get("notify_only_when_background"))
+      .and_then(|v| v.as_bool())
+    {
+      settings.notify_only_when_background = bg_only;
+    }
     if let Some(webdav_obj) = settings_obj.get("webdav").and_then(|v| v.as_object()) {
       if let Some(u) = webdav_obj.get("url").and_then(|v| v.as_str()) {
         settings.webdav.url = u.trim().to_string();
@@ -733,6 +1005,62 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         .filter(|s| !s.is_empty())
       {
         settings.webdav.filename = f.to_string();
+      }
+      if let Some(v) = webdav_obj
+        .get("autoSyncEnabled")
+        .or_else(|| webdav_obj.get("auto_sync_enabled"))
+        .and_then(|v| v.as_bool())
+      {
+        settings.webdav.auto_sync_enabled = v;
+      }
+      if let Some(v) = webdav_obj
+        .get("autoPullOnStartup")
+        .or_else(|| webdav_obj.get("auto_pull_on_startup"))
+        .and_then(|v| v.as_bool())
+      {
+        settings.webdav.auto_pull_on_startup = v;
+      }
+      if let Some(v) = webdav_obj
+        .get("autoPushIntervalMins")
+        .or_else(|| webdav_obj.get("auto_push_interval_mins"))
+        .and_then(|v| v.as_u64())
+      {
+        settings.webdav.auto_push_interval_mins = v.clamp(1, 1440) as u16;
+      }
+      if let Some(v) = webdav_obj
+        .get("autoIncludeProxy")
+        .or_else(|| webdav_obj.get("auto_include_proxy"))
+        .and_then(|v| v.as_bool())
+      {
+        settings.webdav.auto_include_proxy = v;
+      }
+      if let Some(v) = webdav_obj
+        .get("syncPassphrase")
+        .or_else(|| webdav_obj.get("sync_passphrase"))
+        .and_then(|v| v.as_str())
+      {
+        settings.webdav.sync_passphrase = v.to_string();
+      }
+      if let Some(v) = webdav_obj
+        .get("lastSyncAtMs")
+        .or_else(|| webdav_obj.get("last_sync_at_ms"))
+        .and_then(|v| v.as_u64())
+      {
+        settings.webdav.last_sync_at_ms = v;
+      }
+      if let Some(v) = webdav_obj
+        .get("lastRemoteExportedAtMs")
+        .or_else(|| webdav_obj.get("last_remote_exported_at_ms"))
+        .and_then(|v| v.as_u64())
+      {
+        settings.webdav.last_remote_exported_at_ms = v;
+      }
+      if let Some(v) = webdav_obj
+        .get("lastSyncStatus")
+        .or_else(|| webdav_obj.get("last_sync_status"))
+        .and_then(|v| v.as_str())
+      {
+        settings.webdav.last_sync_status = v.to_string();
       }
     }
   }
@@ -1265,6 +1593,26 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
       chat.messages.drain(..excess);
       dirty = true;
     }
+    for topic in &mut chat.archived_topics {
+      for msg in &mut topic.messages {
+        if matches!(
+          msg.status,
+          GroupReplyStatus::Queued | GroupReplyStatus::Sending | GroupReplyStatus::Streaming
+        ) {
+          dirty = true;
+          if msg.content.trim().is_empty() {
+            msg.error.get_or_insert_with(|| "上次应用退出时未完成生成".to_string());
+            msg.status = GroupReplyStatus::Error;
+          } else {
+            msg.status = GroupReplyStatus::Done;
+          }
+        }
+      }
+    }
+    if chat.archived_topics.len() > 30 {
+      chat.archived_topics.truncate(30);
+      dirty = true;
+    }
   }
 
   let proxy_pools = root
@@ -1272,6 +1620,12 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     .or_else(|| root.get("proxy_pools"))
     .and_then(|v| serde_json::from_value::<Vec<ProxyPool>>(v.clone()).ok())
     .unwrap_or_default();
+
+  let prompt_templates = root
+    .get("promptTemplates")
+    .or_else(|| root.get("prompt_templates"))
+    .and_then(|v| serde_json::from_value::<Vec<PromptTemplate>>(v.clone()).ok())
+    .unwrap_or_else(default_prompt_templates);
 
   Ok((
     AccountsStoreFile {
@@ -1283,6 +1637,8 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
       external_agents,
       cue_direct_chats,
       proxy_pools,
+      custom_providers,
+      prompt_templates,
       settings,
     },
     dirty,
@@ -1471,13 +1827,86 @@ mod tests {
       ]
     });
 
-    let (store, dirty) = migrate_from_value(raw).expect("legacy custom provider store should migrate cleanly");
+    let (store, dirty) = migrate_from_value(raw).expect("custom provider store should migrate cleanly");
     assert!(dirty);
-    assert!(store.last_committed.is_none());
-    assert_eq!(store.accounts.len(), 1);
+    assert_eq!(store.custom_providers.len(), 1);
+    assert_eq!(store.custom_providers[0].id, "custom-abcd1234");
+    assert_eq!(
+      store.last_committed.as_ref().map(|k| k.provider_id.as_str()),
+      Some("custom-abcd1234")
+    );
+    assert_eq!(store.accounts.len(), 2);
     assert_eq!(store.accounts[0].alias, "m1");
+    assert_eq!(store.accounts[1].alias, "gemini1");
     assert!(!store.settings.minimize_to_tray);
     assert_eq!(store.settings.global_shortcut, "Alt+Space");
+  }
+
+  #[test]
+  fn migrate_topics_templates_and_webdav_auto_sync() {
+    let raw = json!({
+      "version": 2,
+      "accounts": [
+        {
+          "providerId": "cue",
+          "uuid": "00000000-0000-4000-8000-000000000077",
+          "alias": "c1",
+          "authState": "authenticated"
+        }
+      ],
+      "cueDirectChats": [
+        {
+          "accountUuid": "00000000-0000-4000-8000-000000000077",
+          "activeTopicId": "t-cur",
+          "activeTopicTitle": "当前话题",
+          "archivedTopics": [
+            {
+              "id": "t-1",
+              "title": "旧话题",
+              "updatedAtMs": 1700000000000u64,
+              "messages": [
+                {
+                  "id": "m1",
+                  "role": "user",
+                  "content": "hello",
+                  "createdAtMs": 1700000000000u64,
+                  "status": "done"
+                }
+              ]
+            }
+          ],
+          "messages": []
+        }
+      ],
+      "promptTemplates": [
+        {
+          "id": "p1",
+          "shortcut": "tldr",
+          "title": "一句话总结",
+          "content": "请总结："
+        }
+      ],
+      "settings": {
+        "webdav": {
+          "url": "https://dav.example.com/dav/",
+          "autoSyncEnabled": true,
+          "autoPullOnStartup": false,
+          "autoPushIntervalMins": 5,
+          "autoIncludeProxy": true,
+          "syncPassphrase": "secret"
+        }
+      }
+    });
+    let (store, _) = migrate_from_value(raw).expect("migrate topics/templates/webdav");
+    assert_eq!(store.cue_direct_chats[0].active_topic_id.as_deref(), Some("t-cur"));
+    assert_eq!(store.cue_direct_chats[0].archived_topics.len(), 1);
+    assert_eq!(store.prompt_templates.len(), 1);
+    assert_eq!(store.prompt_templates[0].shortcut, "tldr");
+    assert!(store.settings.webdav.auto_sync_enabled);
+    assert!(!store.settings.webdav.auto_pull_on_startup);
+    assert_eq!(store.settings.webdav.auto_push_interval_mins, 5);
+    assert!(store.settings.webdav.auto_include_proxy);
+    assert_eq!(store.settings.webdav.sync_passphrase, "secret");
   }
 
   #[test]
@@ -1771,5 +2200,32 @@ mod tests {
       store.cue_direct_chats[1].provider_id,
       Some(crate::providers::ProviderId::hark())
     );
+  }
+
+  #[test]
+  fn migrate_notification_settings_defaults_and_preserves_overrides() {
+    let legacy = json!({
+      "version": 2,
+      "accounts": [],
+      "settings": { "minimizeToTray": true }
+    });
+    let (migrated, _) = migrate_from_value(legacy).expect("migrate legacy settings");
+    assert!(migrated.settings.reply_notification_enabled);
+    assert!(migrated.settings.reply_sound_enabled);
+    assert!(!migrated.settings.notify_only_when_background);
+
+    let custom = json!({
+      "version": 2,
+      "accounts": [],
+      "settings": {
+        "replyNotificationEnabled": false,
+        "replySoundEnabled": false,
+        "notifyOnlyWhenBackground": true
+      }
+    });
+    let (migrated_custom, _) = migrate_from_value(custom).expect("migrate custom notification settings");
+    assert!(!migrated_custom.settings.reply_notification_enabled);
+    assert!(!migrated_custom.settings.reply_sound_enabled);
+    assert!(migrated_custom.settings.notify_only_when_background);
   }
 }

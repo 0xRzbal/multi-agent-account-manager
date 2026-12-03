@@ -741,12 +741,43 @@ class AccountWebActivity : AppCompatActivity() {
                 if (/^\/(login|signin|signup|auth|sso|verify-phone)(?:\/|$)/.test(path)) {
                   return makeLoggedOut();
                 }
-                if (!hasChatComposer && !/^\/(settings|profile|account)\b/.test(path) && hasVisibleLoginInput()) {
-                  return makeLoggedOut();
-                }
                 const bodyText = (document.body && document.body.innerText) || '';
-                if (!hasChatComposer && /登录或创建账户|Log in or sign up|Sign in to|登录以继续|通过 Google 继续|Continue with Google|通过 Apple 继续|Continue with Apple/i.test(bodyText)) {
-                  return makeLoggedOut();
+                const isDomLoginSuspected =
+                  (!hasChatComposer && !/^\/(settings|profile|account)\b/.test(path) && hasVisibleLoginInput()) ||
+                  (!hasChatComposer && /登录或创建账户|Log in or sign up|Sign in to|登录以继续|通过 Google 继续|Continue with Google|通过 Apple 继续|Continue with Apple/i.test(bodyText));
+                if (isDomLoginSuspected) {
+                  if (host.endsWith('muse.ai')) {
+                    const mState = window.__maamMuseAuth || (window.__maamMuseAuth = { status: 'unknown', checkedAt: 0, inflight: false });
+                    const nowMuseTs = Date.now();
+                    if (!mState.inflight && (!mState.checkedAt || nowMuseTs - mState.checkedAt > 8000)) {
+                      mState.inflight = true;
+                      const fetchFn = window.__maamOrigFetch || window.fetch;
+                      fetchFn.call(window, '/api/auth/check', {
+                        method: 'POST',
+                        credentials: 'include',
+                        cache: 'no-store'
+                      }).then(r => {
+                        mState.checkedAt = Date.now();
+                        if (r && (r.status === 401 || r.status === 403)) {
+                          mState.status = 'invalid';
+                        } else if (r && r.ok) {
+                          mState.status = 'ok';
+                        }
+                      }).catch(() => {
+                        mState.checkedAt = Date.now();
+                      }).finally(() => {
+                        mState.inflight = false;
+                      });
+                    }
+                    if (mState.status === 'invalid') {
+                      return makeLoggedOut();
+                    }
+                    if (mState.status !== 'ok') {
+                      return makeLoading();
+                    }
+                  } else {
+                    return makeLoggedOut();
+                  }
                 }
                 if (document.readyState !== 'complete') {
                   return makeLoading();

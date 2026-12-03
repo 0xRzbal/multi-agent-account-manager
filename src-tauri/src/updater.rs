@@ -937,6 +937,7 @@ const COMMUNITY_QR_JSON_URL: &str =
   "https://raw.githubusercontent.com/ldjx7/multi-agent-account-manager/main/community.json";
 const COMMUNITY_DISCUSSIONS_URL: &str =
   "https://github.com/ldjx7/multi-agent-account-manager/discussions";
+const COMMUNITY_TELEGRAM_URL: &str = "https://t.me/+MvesIGdQFGxiODk9";
 const MAX_QR_IMAGE_BYTES: usize = 2 * 1024 * 1024;
 static COMMUNITY_QR_CACHE: tokio::sync::OnceCell<
   tokio::sync::Mutex<Option<(std::time::Instant, CommunityQrInfo)>>,
@@ -948,7 +949,9 @@ pub struct CommunityQrInfo {
   pub title: String,
   pub subtitle: String,
   pub qr_data_url: Option<String>,
+  pub wechat_qr_data_url: Option<String>,
   pub wechat_id: String,
+  pub telegram_url: String,
   pub group_tip: String,
   pub github_url: String,
   pub updated_at: Option<String>,
@@ -961,7 +964,9 @@ struct RemoteCommunityConfig {
   title: Option<String>,
   subtitle: Option<String>,
   qr_url: Option<String>,
+  wechat_qr_url: Option<String>,
   wechat_id: Option<String>,
+  telegram_url: Option<String>,
   group_tip: Option<String>,
   github_url: Option<String>,
   updated_at: Option<String>,
@@ -972,8 +977,10 @@ fn fallback_community_qr() -> CommunityQrInfo {
     title: "加入「叠号」AI交流群".to_string(),
     subtitle: "问题反馈 · 许愿新 AI 平台适配 · 交流多账号玩法".to_string(),
     qr_data_url: None,
+    wechat_qr_data_url: None,
     wechat_id: "1134249277".to_string(),
-    group_tip: "使用手机 QQ 扫一扫加入群聊，或复制群号 1134249277 搜索加入。".to_string(),
+    telegram_url: COMMUNITY_TELEGRAM_URL.to_string(),
+    group_tip: "可扫码加入 QQ 群（群号 1134249277）或微信群，也可直接加入 Telegram 群组。".to_string(),
     github_url: COMMUNITY_DISCUSSIONS_URL.to_string(),
     updated_at: None,
     source: "fallback".to_string(),
@@ -1006,6 +1013,34 @@ fn detect_qr_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static s
     return Some("image/webp");
   }
   None
+}
+
+async fn fetch_qr_image_data_url(
+  client: &reqwest::Client,
+  raw_url: Option<String>,
+) -> Option<String> {
+  let qr_url_raw = raw_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())?;
+  let qr_url = Url::parse(&qr_url_raw).ok()?;
+  if qr_url.scheme() != "https" {
+    return None;
+  }
+  let img_resp = client.get(qr_url).send().await.ok()?;
+  if !img_resp.status().is_success() {
+    return None;
+  }
+  let ct = img_resp
+    .headers()
+    .get(reqwest::header::CONTENT_TYPE)
+    .and_then(|v| v.to_str().ok())
+    .map(|s| s.to_string());
+  let bytes = img_resp.bytes().await.ok()?;
+  if bytes.is_empty() || bytes.len() > MAX_QR_IMAGE_BYTES {
+    return None;
+  }
+  let mime = detect_qr_mime(ct.as_deref(), &bytes)?;
+  use base64::Engine as _;
+  let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+  Some(format!("data:{mime};base64,{encoded}"))
 }
 
 async fn load_remote_community_qr() -> Result<CommunityQrInfo, String> {
@@ -1043,6 +1078,13 @@ async fn load_remote_community_qr() -> Result<CommunityQrInfo, String> {
   if let Some(v) = cfg.wechat_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
     info.wechat_id = v;
   }
+  if let Some(v) = cfg
+    .telegram_url
+    .map(|s| s.trim().to_string())
+    .filter(|s| Url::parse(s).is_ok_and(|u| u.scheme() == "https"))
+  {
+    info.telegram_url = v;
+  }
   if let Some(v) = cfg.group_tip.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
     info.group_tip = v;
   }
@@ -1055,30 +1097,8 @@ async fn load_remote_community_qr() -> Result<CommunityQrInfo, String> {
   }
   info.updated_at = cfg.updated_at.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
 
-  if let Some(qr_url_raw) = cfg.qr_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-    if let Ok(qr_url) = Url::parse(&qr_url_raw) {
-      if qr_url.scheme() == "https" {
-        if let Ok(img_resp) = client.get(qr_url).send().await {
-          if img_resp.status().is_success() {
-            let ct = img_resp
-              .headers()
-              .get(reqwest::header::CONTENT_TYPE)
-              .and_then(|v| v.to_str().ok())
-              .map(|s| s.to_string());
-            if let Ok(bytes) = img_resp.bytes().await {
-              if !bytes.is_empty() && bytes.len() <= MAX_QR_IMAGE_BYTES {
-                if let Some(mime) = detect_qr_mime(ct.as_deref(), &bytes) {
-                  use base64::Engine as _;
-                  let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                  info.qr_data_url = Some(format!("data:{mime};base64,{encoded}"));
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+  info.qr_data_url = fetch_qr_image_data_url(&client, cfg.qr_url).await;
+  info.wechat_qr_data_url = fetch_qr_image_data_url(&client, cfg.wechat_qr_url).await;
   info.source = "remote".to_string();
   Ok(info)
 }

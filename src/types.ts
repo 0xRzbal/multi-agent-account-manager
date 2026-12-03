@@ -17,6 +17,7 @@ export interface ProviderInfo {
   homepageUrl: string;
   callbackOrigins: string[];
   verifiedMethods: string[];
+  isCustom?: boolean;
 }
 
 export interface WebDavConfig {
@@ -24,6 +25,46 @@ export interface WebDavConfig {
   username: string;
   password: string;
   filename: string;
+  autoSyncEnabled?: boolean;
+  autoPullOnStartup?: boolean;
+  autoPushIntervalMins?: number;
+  autoIncludeProxy?: boolean;
+  syncPassphrase?: string;
+  lastSyncAtMs?: number;
+  lastRemoteExportedAtMs?: number;
+  lastSyncStatus?: string;
+}
+
+export interface DirectChatTopic {
+  id: string;
+  title: string;
+  threadUrl?: string | null;
+  lastRemoteEventId?: string | null;
+  updatedAtMs: number;
+  messages: GroupChatMessage[];
+}
+
+export interface PromptTemplate {
+  id: string;
+  shortcut: string;
+  title: string;
+  content: string;
+}
+
+export interface CustomProviderRecord {
+  id: string;
+  name: string;
+  shortName: string;
+  entryUrl: string;
+  allowedHosts: string[];
+  createdAtMs: number;
+}
+
+export interface NotificationClickTarget {
+  kind: "direct" | "group" | "test" | string;
+  providerId: string | null;
+  accountUuid: string | null;
+  groupId: string | null;
 }
 
 export interface AppSettings {
@@ -33,7 +74,22 @@ export interface AppSettings {
   isolateSameProxyKeepAlive: boolean;
   silentSyncIntervalMins: number;
   enableProtocolTransport?: boolean;
+  replyNotificationEnabled?: boolean;
+  replySoundEnabled?: boolean;
+  notifyOnlyWhenBackground?: boolean;
   webdav?: WebDavConfig;
+}
+
+export interface AiReplyNotificationPayload {
+  kind: "direct" | "group" | "test";
+  title: string;
+  body: string;
+  providerId: string | null;
+  accountUuid: string | null;
+  groupId: string | null;
+  playSound: boolean;
+  showPopup: boolean;
+  onlyWhenBackground: boolean;
 }
 
 export interface ProxyTestResult {
@@ -43,6 +99,9 @@ export interface ProxyTestResult {
   targetHost: string;
   usedProxy: boolean;
   message: string;
+  exitIp?: string;
+  exitLocation?: string;
+  routeLabel?: string;
 }
 
 export interface QuotaDetail {
@@ -56,11 +115,26 @@ export interface QuotaDetail {
   extraUsedPercent: number | null;
 }
 
+export interface SubscriptionNode {
+  id: string;
+  name: string;
+  protocol: string;
+  server: string;
+  port: number;
+  outbound: unknown;
+  enabled: boolean;
+}
+
 export interface ProxyPool {
   id: string;
   name: string;
   proxies: string[];
   timezone: string | null;
+  subscriptionUrl?: string | null;
+  nodeFilter?: string | null;
+  subscriptionNodes?: SubscriptionNode[];
+  subscriptionUpdatedAtMs?: number | null;
+  bypassTun?: boolean;
 }
 
 export interface AccountRecord {
@@ -71,6 +145,7 @@ export interface AccountRecord {
   autoAlias: boolean;
   proxyUrl: string | null;
   proxyPoolId?: string | null;
+  proxyPoolNodeId?: string | null;
   timezone: string | null;
   avatarUrl: string | null;
   quotaText: string | null;
@@ -223,6 +298,9 @@ export interface CueDirectChatRecord {
   providerId?: ProviderId | null;
   accountUuid: string;
   threadUrl?: string | null;
+  activeTopicId?: string | null;
+  activeTopicTitle?: string | null;
+  archivedTopics?: DirectChatTopic[];
   messages: GroupChatMessage[];
 }
 
@@ -258,6 +336,8 @@ export interface ManagerSnapshot {
   harkBrowserWaitingUuid?: string | null;
   officialRelayUrl?: string | null;
   protocolCaptureEnabled?: boolean;
+  customProviders?: CustomProviderRecord[];
+  promptTemplates?: PromptTemplate[];
 }
 
 export interface UpdateCheckResult {
@@ -352,7 +432,9 @@ export interface CommunityQrInfo {
   title: string;
   subtitle: string;
   qrDataUrl: string | null;
+  wechatQrDataUrl: string | null;
   wechatId: string;
+  telegramUrl: string;
   groupTip: string;
   githubUrl: string;
   updatedAt: string | null;

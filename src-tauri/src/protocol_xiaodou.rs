@@ -22,10 +22,12 @@ const XIAODOU_PASSPORT_APP_KEY: &str = "2094abfcccefaeaffd24c622475fba10";
 
 #[derive(Debug, Clone)]
 pub struct XiaodouAccountStatus {
+  #[allow(dead_code)]
   pub user_id: String,
   pub name: Option<String>,
   pub mobile: Option<String>,
   pub avatar_url: Option<String>,
+  #[allow(dead_code)]
   pub bot_id: String,
   pub quota_text: Option<String>,
   pub quota_percent: Option<u8>,
@@ -586,7 +588,22 @@ fn extract_text_from_blocks(blocks: &[Value]) -> String {
       if let Some(txt) = b.get("text").and_then(|v| v.as_str()) {
         if !txt.is_empty() {
           parts.push(txt.to_string());
+          continue;
         }
+      }
+    }
+    if let Some(s) = content.as_str() {
+      let trimmed = s.trim();
+      if trimmed.starts_with('{') {
+        if let Ok(inner) = serde_json::from_str::<Value>(trimmed) {
+          if let Some(t) = inner.get("text").and_then(|v| v.as_str()) {
+            if !t.is_empty() {
+              parts.push(t.to_string());
+            }
+          }
+        }
+      } else if !s.is_empty() {
+        parts.push(s.to_string());
       }
     }
   }
@@ -769,8 +786,8 @@ impl XiaodouSseAccumulator {
 
     if let Some(patches) = val.get("patch_op").and_then(|v| v.as_array()) {
       for p in patches {
-        let patch_type = p.get("patch_type").and_then(|v| v.as_i64()).unwrap_or(0);
-        let overwrite = patch_type == 2;
+        let _patch_type = p.get("patch_type").and_then(|v| v.as_i64()).unwrap_or(0);
+        let overwrite = false;
         let pv = p.get("patch_value").unwrap_or(&Value::Null);
         let top_block_id = p
           .get("patch_object")
@@ -1938,6 +1955,74 @@ mod tests {
 
     assert!(!acc.push_event("SSE_REPLY_END", "{}"));
     assert!(acc.finished);
+  }
+
+  #[test]
+  fn sse_accumulator_preserves_first_chunk_on_patch_type_2() {
+    let mut acc = XiaodouSseAccumulator::new();
+    let chunk1 = json!({
+      "patch_op": [{
+        "patch_type": 1,
+        "patch_object": "b1",
+        "patch_value": {
+          "content_block": [{
+            "block_id": "b1",
+            "block_type": 10000,
+            "content": { "text_block": { "text": "我" } }
+          }]
+        }
+      }]
+    });
+    assert!(acc.push_event("CHUNK_DELTA", &chunk1.to_string()));
+    assert_eq!(acc.combined_text(), "我");
+
+    let chunk2 = json!({
+      "patch_op": [{
+        "patch_type": 2,
+        "patch_object": "b1",
+        "patch_value": {
+          "content_block": [{
+            "block_id": "b1",
+            "block_type": 10000,
+            "content": { "text_block": { "text": "是豆包，" } }
+          }]
+        }
+      }]
+    });
+    assert!(acc.push_event("CHUNK_DELTA", &chunk2.to_string()));
+    assert_eq!(acc.combined_text(), "我是豆包，");
+
+    let chunk3 = json!({
+      "patch_op": [{
+        "patch_type": 1,
+        "patch_object": "b1",
+        "patch_value": {
+          "content_block": [{
+            "block_id": "b1",
+            "block_type": 10000,
+            "content": { "text_block": { "text": "你好" } }
+          }]
+        }
+      }]
+    });
+    assert!(acc.push_event("CHUNK_DELTA", &chunk3.to_string()));
+    assert_eq!(acc.combined_text(), "我是豆包，你好");
+
+    let snapshot_chunk = json!({
+      "patch_op": [{
+        "patch_type": 2,
+        "patch_object": "b1",
+        "patch_value": {
+          "content_block": [{
+            "block_id": "b1",
+            "block_type": 10000,
+            "content": { "text_block": { "text": "我是豆包，你好！" } }
+          }]
+        }
+      }]
+    });
+    assert!(acc.push_event("CHUNK_DELTA", &snapshot_chunk.to_string()));
+    assert_eq!(acc.combined_text(), "我是豆包，你好！");
   }
 
   #[test]

@@ -8,6 +8,7 @@ mod protocol_xiaodou;
 mod providers;
 mod proxy_bridge;
 mod session_manager;
+mod singbox_sidecar;
 mod site_adapters;
 mod storage;
 mod sync_bundle;
@@ -20,6 +21,7 @@ use session_manager::{
 use site_adapters::SiteAdaptersSnapshot;
 use storage::{
   AccountKey, ExternalAgentKind, GroupMemberRole, GroupSharedSkill, GroupWorkflowMode,
+  SubscriptionNode,
 };
 use sync_bundle::{
   ExportSyncBundleResponse, LanSyncShareInfo, WebDavPushResult, WebDavTestResult,
@@ -56,6 +58,8 @@ async fn add_account(
   proxy_url: Option<String>,
   timezone: Option<String>,
   raw_cookies: Option<String>,
+  proxy_pool_id: Option<String>,
+  proxy_pool_node_id: Option<String>,
 ) -> Result<ManagerSnapshot, String> {
   mgr
     .add_account(
@@ -65,6 +69,8 @@ async fn add_account(
       proxy_url.as_deref(),
       timezone.as_deref(),
       raw_cookies.as_deref(),
+      proxy_pool_id.as_deref(),
+      proxy_pool_node_id.as_deref(),
     )
     .await
 }
@@ -78,6 +84,8 @@ async fn rename_account(
   alias: String,
   proxy_url: Option<String>,
   timezone: Option<String>,
+  proxy_pool_id: Option<String>,
+  proxy_pool_node_id: Option<String>,
 ) -> Result<ManagerSnapshot, String> {
   mgr
     .update_account_settings(
@@ -87,6 +95,8 @@ async fn rename_account(
       &alias,
       proxy_url.as_deref(),
       timezone.as_deref(),
+      proxy_pool_id.as_deref(),
+      proxy_pool_node_id.as_deref(),
     )
     .await
 }
@@ -590,14 +600,38 @@ async fn test_account_proxy(
   webview: tauri::Webview,
   provider_id: String,
   proxy_url: String,
+  account_uuid: Option<String>,
+  proxy_pool_id: Option<String>,
+  proxy_pool_node_id: Option<String>,
 ) -> Result<ProxyTestResult, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以测试代理连接".to_string());
   }
-  mgr.test_account_proxy(&provider_id, &proxy_url).await
+  mgr
+    .test_account_proxy(
+      &provider_id,
+      &proxy_url,
+      account_uuid.as_deref(),
+      proxy_pool_id.as_deref(),
+      proxy_pool_node_id.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]
+async fn fetch_subscription_nodes(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  source: String,
+) -> Result<Vec<SubscriptionNode>, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以拉取订阅节点".to_string());
+  }
+  mgr.fetch_subscription_nodes(&source).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn save_proxy_pool(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -607,12 +641,27 @@ async fn save_proxy_pool(
   raw_proxies: Vec<String>,
   timezone: Option<String>,
   account_keys: Vec<AccountKey>,
+  subscription_url: Option<String>,
+  node_filter: Option<String>,
+  subscription_nodes: Option<Vec<SubscriptionNode>>,
+  bypass_tun: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以配置代理池".to_string());
   }
   mgr
-    .save_proxy_pool(&app, id.as_deref(), &name, &raw_proxies, timezone.as_deref(), &account_keys)
+    .save_proxy_pool(
+      &app,
+      id.as_deref(),
+      &name,
+      &raw_proxies,
+      timezone.as_deref(),
+      &account_keys,
+      subscription_url.as_deref(),
+      node_filter.as_deref(),
+      subscription_nodes,
+      bypass_tun.unwrap_or(true),
+    )
     .await
 }
 
@@ -631,15 +680,26 @@ async fn delete_proxy_pool(
 
 #[tauri::command]
 async fn test_proxy_pool(
+  app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
   webview: tauri::Webview,
   provider_id: String,
   raw_proxies: Vec<String>,
+  subscription_nodes: Option<Vec<SubscriptionNode>>,
+  bypass_tun: Option<bool>,
 ) -> Result<Vec<session_manager::ProxyPoolNodeTestResult>, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以测速代理池".to_string());
   }
-  mgr.test_proxy_pool(&provider_id, &raw_proxies).await
+  mgr
+    .test_proxy_pool(
+      &app,
+      &provider_id,
+      &raw_proxies,
+      subscription_nodes,
+      bypass_tun.unwrap_or(true),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -693,6 +753,9 @@ async fn update_app_settings(
   isolate_same_proxy_keep_alive: Option<bool>,
   silent_sync_interval_mins: Option<u16>,
   enable_protocol_transport: Option<bool>,
+  reply_notification_enabled: Option<bool>,
+  reply_sound_enabled: Option<bool>,
+  notify_only_when_background: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以修改应用设置".to_string());
@@ -706,6 +769,160 @@ async fn update_app_settings(
       isolate_same_proxy_keep_alive,
       silent_sync_interval_mins,
       enable_protocol_transport,
+      reply_notification_enabled,
+      reply_sound_enabled,
+      notify_only_when_background,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn test_reply_notification(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  enable_popup: bool,
+  enable_sound: bool,
+) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以测试通知".to_string());
+  }
+  mgr.test_reply_notification(&app, enable_popup, enable_sound).await
+}
+
+#[tauri::command]
+async fn switch_direct_chat_topic(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+  topic_id: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以切换对话话题".to_string());
+  }
+  mgr
+    .switch_direct_chat_topic(&app, &provider_id, &uuid, &topic_id)
+    .await
+}
+
+#[tauri::command]
+async fn delete_direct_chat_topic(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+  topic_id: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以删除历史话题".to_string());
+  }
+  mgr
+    .delete_direct_chat_topic(&app, &provider_id, &uuid, &topic_id)
+    .await
+}
+
+#[tauri::command]
+async fn save_prompt_template(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  id: Option<String>,
+  shortcut: String,
+  title: String,
+  content: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以保存提示词模板".to_string());
+  }
+  mgr
+    .save_prompt_template(&app, id.as_deref(), &shortcut, &title, &content)
+    .await
+}
+
+#[tauri::command]
+async fn delete_prompt_template(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  id: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以删除提示词模板".to_string());
+  }
+  mgr.delete_prompt_template(&app, &id).await
+}
+
+#[tauri::command]
+async fn add_custom_provider(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  name: String,
+  short_name: Option<String>,
+  entry_url: String,
+  allowed_hosts: Option<Vec<String>>,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以添加自定义站点".to_string());
+  }
+  mgr
+    .add_custom_provider(
+      &app,
+      &name,
+      short_name.as_deref(),
+      &entry_url,
+      allowed_hosts.unwrap_or_default(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn delete_custom_provider(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以删除自定义站点".to_string());
+  }
+  mgr.delete_custom_provider(&app, &provider_id).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn update_webdav_auto_sync(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  url: String,
+  username: String,
+  password: String,
+  filename: Option<String>,
+  sync_passphrase: String,
+  auto_sync_enabled: bool,
+  auto_pull_on_startup: bool,
+  auto_push_interval_mins: u16,
+  auto_include_proxy: bool,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以配置 WebDAV 自动同步".to_string());
+  }
+  mgr
+    .update_webdav_auto_sync(
+      &app,
+      &url,
+      &username,
+      &password,
+      filename.as_deref(),
+      &sync_passphrase,
+      auto_sync_enabled,
+      auto_pull_on_startup,
+      auto_push_interval_mins,
+      auto_include_proxy,
     )
     .await
 }
@@ -1301,7 +1518,8 @@ pub fn run() {
     return;
   }
 
-  let builder = tauri::Builder::default();
+  let builder = tauri::Builder::default()
+    .plugin(tauri_plugin_notification::init());
 
   #[cfg(desktop)]
   let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
@@ -1394,16 +1612,20 @@ pub fn run() {
               mgr_inner.recompute_desktop_bounds(&app_inner).await;
             });
           }
-          tauri::WindowEvent::Focused(focused) if *focused => {
-            let app_inner = app_for_resize.clone();
-            let mgr_inner = Arc::clone(&mgr_for_resize);
-            tauri::async_runtime::spawn(async move {
-              mgr_inner.trigger_silent_sync(&app_inner, false).await;
-            });
+          tauri::WindowEvent::Focused(focused) => {
+            mgr_for_resize.set_main_window_focused(*focused);
+            if *focused {
+              let app_inner = app_for_resize.clone();
+              let mgr_inner = Arc::clone(&mgr_for_resize);
+              tauri::async_runtime::spawn(async move {
+                mgr_inner.trigger_silent_sync(&app_inner, false).await;
+              });
+            }
           }
           tauri::WindowEvent::CloseRequested { api, .. } => {
             if !QUIT_REQUESTED.load(Ordering::SeqCst) && mgr_for_resize.minimize_to_tray_enabled() {
               api.prevent_close();
+              mgr_for_resize.set_main_window_focused(false);
               if let Some(win) = app_for_resize.get_window("main") {
                 let _ = win.hide();
               }
@@ -1422,6 +1644,29 @@ pub fn run() {
           tauri::WebviewUrl::App("index.html".into()),
         )
         .build()?;
+      }
+
+      {
+        use tauri::Emitter;
+        use tauri_plugin_notification::NotificationExt;
+        let app_notif = app.handle().clone();
+        let mgr_notif = Arc::clone(&session_mgr);
+        let _ = app.notification().on_action(move |performed| {
+          if performed.action_id() == "dismiss" {
+            return;
+          }
+          #[cfg(desktop)]
+          if let Some(win) = app_notif.get_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+          }
+          if let Some(notif_id) = performed.notification().map(|n| n.id()) {
+            if let Some(target) = mgr_notif.take_notification_target(notif_id) {
+              let _ = app_notif.emit("notification-open-target", &target);
+            }
+          }
+        });
       }
 
       let app_for_boot = app.handle().clone();
@@ -1449,6 +1694,7 @@ pub fn run() {
       add_account,
       rename_account,
       test_account_proxy,
+      fetch_subscription_nodes,
       save_proxy_pool,
       delete_proxy_pool,
       test_proxy_pool,
@@ -1495,6 +1741,14 @@ pub fn run() {
       dismiss_notice,
       trigger_quota_sync,
       update_app_settings,
+      test_reply_notification,
+      switch_direct_chat_topic,
+      delete_direct_chat_topic,
+      save_prompt_template,
+      delete_prompt_template,
+      add_custom_provider,
+      delete_custom_provider,
+      update_webdav_auto_sync,
       select_group_chat,
       create_group_chat,
       update_group_chat,
@@ -1532,6 +1786,9 @@ pub fn run() {
     .build(tauri::generate_context!())
     .expect("error while building tauri application")
     .run(|app_handle, event| {
+      if matches!(event, tauri::RunEvent::Exit) {
+        singbox_sidecar::shutdown_all();
+      }
       #[cfg(target_os = "macos")]
       if let tauri::RunEvent::Reopen {
         has_visible_windows: false,
@@ -1545,6 +1802,6 @@ pub fn run() {
         }
       }
       #[cfg(not(target_os = "macos"))]
-      let _ = (app_handle, event);
+      let _ = app_handle;
     });
 }
