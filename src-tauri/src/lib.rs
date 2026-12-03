@@ -35,6 +35,12 @@ use updater::{InstallUpdateOutcome, InstallUpdateRequest, UpdateCheckResult};
 #[cfg(desktop)]
 static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(desktop)]
+struct TrayItems {
+  toggle: tauri::menu::MenuItem<tauri::Wry>,
+  quit: tauri::menu::MenuItem<tauri::Wry>,
+}
+
 #[tauri::command]
 async fn get_manager_state(mgr: State<'_, Arc<SessionManager>>) -> Result<ManagerSnapshot, String> {
   Ok(mgr.get_snapshot().await)
@@ -560,6 +566,42 @@ async fn set_app_theme(
     return Err("仅账号管理页可以切换应用主题".to_string());
   }
   mgr.set_app_theme(&app, &mode, effective_dark).await
+}
+
+#[tauri::command]
+async fn set_app_language(
+  app: AppHandle,
+  webview: tauri::Webview,
+  language: String,
+) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager can change the app language".to_string());
+  }
+  let english = match language.as_str() {
+    "en" => true,
+    "zh-CN" => false,
+    _ => return Err("Unsupported app language".to_string()),
+  };
+
+  #[cfg(desktop)]
+  {
+    let (toggle, quit, tooltip) = if english {
+      ("Show / Hide Window", "Quit 叠号", "叠号 · AI Account Manager")
+    } else {
+      ("显示 / 隐藏窗口", "退出叠号", "叠号 · AI 助手账号切换器")
+    };
+    let items = app.state::<TrayItems>();
+    items.toggle.set_text(toggle).map_err(|err| err.to_string())?;
+    items.quit.set_text(quit).map_err(|err| err.to_string())?;
+    if let Some(tray) = app.tray_by_id("main-tray") {
+      tray.set_tooltip(Some(tooltip)).map_err(|err| err.to_string())?;
+    }
+  }
+
+  #[cfg(mobile)]
+  platform::mobile::set_ui_language(&app, english).await?;
+
+  Ok(())
 }
 
 #[tauri::command]
@@ -1570,6 +1612,10 @@ pub fn run() {
             }
           })
           .build(app)?;
+        app.manage(TrayItems {
+          toggle: toggle_item,
+          quit: quit_item,
+        });
 
         let main_window_builder = tauri::window::WindowBuilder::new(app, "main")
           .title(APP_TITLE)
@@ -1736,6 +1782,7 @@ pub fn run() {
       set_desktop_drawer_open,
       set_desktop_left_pane_width,
       set_app_theme,
+      set_app_language,
       open_official_site,
       resolve_uuid_conflict,
       dismiss_notice,

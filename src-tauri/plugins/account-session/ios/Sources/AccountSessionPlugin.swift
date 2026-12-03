@@ -4,6 +4,18 @@ import Tauri
 import UIKit
 import WebKit
 
+enum AccountSessionLanguage {
+  static var english = Locale.preferredLanguages.first?.hasPrefix("zh") != true
+
+  static func text(_ chinese: String, _ english: String) -> String {
+    return self.english ? english : chinese
+  }
+}
+
+private struct UiLanguageArgs: Decodable {
+  let english: Bool
+}
+
 private struct SubscribeEventsArgs: Decodable {
   let channel: Channel
 }
@@ -178,6 +190,18 @@ public class AccountSessionPlugin: Plugin {
           }
         }
       }
+    }
+  }
+
+  @objc public func setUiLanguage(_ invoke: Invoke) {
+    do {
+      let args = try invoke.parseArgs(UiLanguageArgs.self)
+      DispatchQueue.main.async {
+        AccountSessionLanguage.english = args.english
+        invoke.resolve()
+      }
+    } catch {
+      invoke.reject(error.localizedDescription)
     }
   }
 
@@ -843,7 +867,7 @@ public class AccountSessionPlugin: Plugin {
   @objc public func scanQrCode(_ invoke: Invoke) {
     DispatchQueue.main.async { [weak self] in
       guard let self = self, let presenter = self.resolvePresenterViewController() else {
-        invoke.reject("无法打开扫码界面")
+        invoke.reject(AccountSessionLanguage.text("无法打开扫码界面", "Could not open the QR scanner"))
         return
       }
       let vc = QrScannerViewController { content, cancelled, error in

@@ -2365,10 +2365,16 @@ body,
 }
 
 .setting-checkbox {
+  flex: 0 0 auto;
   width: 16px;
   height: 16px;
   accent-color: var(--primary);
   cursor: pointer;
+}
+
+.setting-row .setting-select {
+  width: auto;
+  max-width: 65%;
 }
 
 .setting-field {

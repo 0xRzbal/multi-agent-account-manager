@@ -29,8 +29,21 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+
+internal object AccountSessionLanguage {
+    @Volatile
+    var english = Locale.getDefault().language != "zh"
+
+    fun text(chinese: String, english: String): String = if (this.english) english else chinese
+}
+
+@InvokeArg
+class UiLanguageArgs {
+    var english: Boolean = false
+}
 
 @InvokeArg
 class SubscribeEventsArgs {
@@ -139,6 +152,12 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Volatile
     private var lastDownloadedPath: String? = null
+
+    @Command
+    fun setUiLanguage(invoke: Invoke) {
+        AccountSessionLanguage.english = invoke.parseArgs(UiLanguageArgs::class.java).english
+        invoke.resolve(JSObject())
+    }
 
     @Command
     fun subscribeEvents(invoke: Invoke) {

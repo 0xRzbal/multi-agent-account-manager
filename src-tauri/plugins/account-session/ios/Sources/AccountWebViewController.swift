@@ -458,7 +458,6 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     separator.translatesAutoresizingMaskIntoConstraints = false
     headerView.addSubview(separator)
 
-    backButton.setTitle("← 返回", for: .normal)
     backButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
     backButton.addTarget(self, action: #selector(handleBackTapped), for: .touchUpInside)
     backButton.translatesAutoresizingMaskIntoConstraints = false
@@ -475,7 +474,6 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     spinner.translatesAutoresizingMaskIntoConstraints = false
     headerView.addSubview(spinner)
 
-    reloadButton.setTitle("刷新", for: .normal)
     reloadButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
     reloadButton.addTarget(self, action: #selector(handleReloadTapped), for: .touchUpInside)
     reloadButton.translatesAutoresizingMaskIntoConstraints = false
@@ -499,7 +497,6 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     popupDomainLabel.translatesAutoresizingMaskIntoConstraints = false
     popupHeader.addSubview(popupDomainLabel)
 
-    popupCloseButton.setTitle("关闭弹窗", for: .normal)
     popupCloseButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
     popupCloseButton.addTarget(self, action: #selector(handleClosePopupTapped), for: .touchUpInside)
     popupCloseButton.translatesAutoresizingMaskIntoConstraints = false
@@ -572,6 +569,9 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     capturedTypedIdentity = ""
     staleResetDone = false
     hasConfirmedAuth = false
+    backButton.setTitle(AccountSessionLanguage.text("← 返回", "← Back"), for: .normal)
+    reloadButton.setTitle(AccountSessionLanguage.text("刷新", "Refresh"), for: .normal)
+    popupCloseButton.setTitle(AccountSessionLanguage.text("关闭弹窗", "Close"), for: .normal)
     titleLabel.text = "\(spec.providerName) · \(spec.alias)"
 
     closePopupWebView()
@@ -874,7 +874,8 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       popup.bottomAnchor.constraint(equalTo: popupWebSlot.bottomAnchor),
     ])
     popupWebView = popup
-    popupDomainLabel.text = navigationAction.request.url?.host.map { "🔒 \($0)" } ?? "登录窗口"
+    popupDomainLabel.text = navigationAction.request.url?.host.map { "🔒 \($0)" }
+      ?? AccountSessionLanguage.text("登录窗口", "Sign-in window")
     popupContainer.isHidden = false
     return popup
   }
