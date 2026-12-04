@@ -91,11 +91,70 @@ pub fn default_global_shortcut() -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RelayProxyConfig {
+  #[serde(default)]
+  pub enabled: bool,
+  #[serde(default)]
+  pub pool_id: Option<String>,
+  #[serde(default)]
+  pub node_id: Option<String>,
+  #[serde(default)]
+  pub manual_url: Option<String>,
+  #[serde(default = "default_true")]
+  pub bypass_tun: bool,
+}
+
+impl Default for RelayProxyConfig {
+  fn default() -> Self {
+    Self {
+      enabled: false,
+      pool_id: None,
+      node_id: None,
+      manual_url: None,
+      bypass_tun: true,
+    }
+  }
+}
+
+pub const VALID_REPLY_SOUND_PRESETS: &[&str] = &["crystal", "pop", "marimba", "piano"];
+
+pub fn normalize_reply_sound_preset(raw: &str) -> String {
+  let normalized = raw.trim().to_ascii_lowercase();
+  if VALID_REPLY_SOUND_PRESETS.contains(&normalized.as_str()) {
+    normalized
+  } else {
+    "crystal".to_string()
+  }
+}
+
+fn default_reply_sound_preset() -> String {
+  "crystal".to_string()
+}
+
+pub const MIN_UI_ZOOM_PERCENT: u16 = 70;
+pub const MAX_UI_ZOOM_PERCENT: u16 = 150;
+
+pub fn normalize_ui_zoom_percent(raw: u16) -> u16 {
+  raw.clamp(MIN_UI_ZOOM_PERCENT, MAX_UI_ZOOM_PERCENT)
+}
+
+fn default_ui_zoom_percent() -> u16 {
+  100
+}
+
+fn default_reply_sound_volume() -> u8 {
+  85
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
   #[serde(default = "default_true")]
   pub minimize_to_tray: bool,
   #[serde(default = "default_global_shortcut")]
   pub global_shortcut: String,
+  #[serde(default = "default_ui_zoom_percent")]
+  pub ui_zoom_percent: u16,
   #[serde(default)]
   pub auto_approve: bool,
   #[serde(default = "default_true")]
@@ -108,8 +167,18 @@ pub struct AppSettings {
   pub reply_notification_enabled: bool,
   #[serde(default = "default_true")]
   pub reply_sound_enabled: bool,
+  #[serde(default = "default_reply_sound_preset")]
+  pub reply_sound_preset: String,
+  #[serde(default = "default_reply_sound_volume")]
+  pub reply_sound_volume: u8,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub reply_sound_custom_name: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub reply_sound_custom_data_url: Option<String>,
   #[serde(default)]
   pub notify_only_when_background: bool,
+  #[serde(default)]
+  pub relay_proxy: RelayProxyConfig,
   #[serde(default)]
   pub webdav: WebDavConfig,
 }
@@ -119,13 +188,19 @@ impl Default for AppSettings {
     Self {
       minimize_to_tray: true,
       global_shortcut: default_global_shortcut(),
+      ui_zoom_percent: default_ui_zoom_percent(),
       auto_approve: false,
       isolate_same_proxy_keep_alive: true,
       silent_sync_interval_mins: default_silent_sync_interval_mins(),
       enable_protocol_transport: true,
       reply_notification_enabled: true,
       reply_sound_enabled: true,
+      reply_sound_preset: default_reply_sound_preset(),
+      reply_sound_volume: default_reply_sound_volume(),
+      reply_sound_custom_name: None,
+      reply_sound_custom_data_url: None,
       notify_only_when_background: false,
+      relay_proxy: RelayProxyConfig::default(),
       webdav: WebDavConfig::default(),
     }
   }
@@ -212,6 +287,24 @@ pub struct ProxyPool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CueAgentProfile {
+  pub agent_uid: String,
+  pub session_uid: String,
+  pub name: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub description: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub avatar_url: Option<String>,
+  #[serde(default)]
+  pub is_manus: bool,
+  #[serde(default)]
+  pub is_custom: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub role_prompt: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AccountRecord {
   pub provider_id: ProviderId,
   pub uuid: String,
@@ -221,6 +314,8 @@ pub struct AccountRecord {
   pub auto_alias: bool,
   #[serde(default)]
   pub proxy_url: Option<String>,
+  #[serde(default)]
+  pub proxy_via_relay: bool,
   #[serde(default)]
   pub proxy_pool_id: Option<String>,
   #[serde(default)]
@@ -243,6 +338,10 @@ pub struct AccountRecord {
   pub cookie_session_only: bool,
   #[serde(default)]
   pub lightweight_chat: bool,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub cue_agents: Vec<CueAgentProfile>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub active_cue_agent_uid: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +383,8 @@ pub struct GroupMemberRole {
   pub member: AccountKey,
   #[serde(default)]
   pub role: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cue_agent_uid: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -868,6 +969,27 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
       } else {
         None
       };
+      let proxy_via_relay = if proxy_pool_id.is_none() && proxy_url.is_some() {
+        item_obj
+          .get("proxyViaRelay")
+          .or_else(|| item_obj.get("proxy_via_relay"))
+          .and_then(|v| v.as_bool())
+          .unwrap_or(false)
+      } else {
+        false
+      };
+      let cue_agents = item_obj
+        .get("cueAgents")
+        .or_else(|| item_obj.get("cue_agents"))
+        .and_then(|v| serde_json::from_value::<Vec<CueAgentProfile>>(v.clone()).ok())
+        .unwrap_or_default();
+      let active_cue_agent_uid = item_obj
+        .get("activeCueAgentUid")
+        .or_else(|| item_obj.get("active_cue_agent_uid"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
 
       accounts.push(AccountRecord {
         provider_id,
@@ -876,6 +998,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         created_at_ms,
         auto_alias,
         proxy_url,
+        proxy_via_relay,
         proxy_pool_id,
         proxy_pool_node_id,
         timezone,
@@ -887,6 +1010,8 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         cookie_expires_at_ms,
         cookie_session_only,
         lightweight_chat,
+        cue_agents,
+        active_cue_agent_uid,
       });
     }
   }
@@ -981,12 +1106,68 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     {
       settings.reply_sound_enabled = sound;
     }
+    if let Some(preset) = settings_obj
+      .get("replySoundPreset")
+      .or_else(|| settings_obj.get("reply_sound_preset"))
+      .and_then(|v| v.as_str())
+    {
+      settings.reply_sound_preset = normalize_reply_sound_preset(preset);
+    }
+    if let Some(vol) = settings_obj
+      .get("replySoundVolume")
+      .or_else(|| settings_obj.get("reply_sound_volume"))
+      .and_then(|v| v.as_u64())
+    {
+      settings.reply_sound_volume = vol.min(100) as u8;
+    }
+    if let Some(name) = settings_obj
+      .get("replySoundCustomName")
+      .or_else(|| settings_obj.get("reply_sound_custom_name"))
+      .and_then(|v| v.as_str())
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+    {
+      settings.reply_sound_custom_name = Some(name.chars().take(120).collect());
+    }
+    if let Some(data_url) = settings_obj
+      .get("replySoundCustomDataUrl")
+      .or_else(|| settings_obj.get("reply_sound_custom_data_url"))
+      .and_then(|v| v.as_str())
+      .map(str::trim)
+      .filter(|s| s.starts_with("data:audio/") && s.len() <= 2_900_000)
+    {
+      settings.reply_sound_custom_data_url = Some(data_url.to_string());
+    }
+    if settings.reply_sound_custom_data_url.is_none() {
+      settings.reply_sound_custom_name = None;
+    }
+    if let Some(zoom) = settings_obj
+      .get("uiZoomPercent")
+      .or_else(|| settings_obj.get("ui_zoom_percent"))
+      .and_then(|v| v.as_u64())
+    {
+      settings.ui_zoom_percent = normalize_ui_zoom_percent(zoom.min(u16::MAX as u64) as u16);
+    }
     if let Some(bg_only) = settings_obj
       .get("notifyOnlyWhenBackground")
       .or_else(|| settings_obj.get("notify_only_when_background"))
       .and_then(|v| v.as_bool())
     {
       settings.notify_only_when_background = bg_only;
+    }
+    if let Some(relay_val) = settings_obj
+      .get("relayProxy")
+      .or_else(|| settings_obj.get("relay_proxy"))
+    {
+      if let Ok(parsed_relay) = serde_json::from_value::<RelayProxyConfig>(relay_val.clone()) {
+        settings.relay_proxy = RelayProxyConfig {
+          enabled: parsed_relay.enabled,
+          pool_id: parsed_relay.pool_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+          node_id: parsed_relay.node_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+          manual_url: parsed_relay.manual_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+          bypass_tun: parsed_relay.bypass_tun,
+        };
+      }
     }
     if let Some(webdav_obj) = settings_obj.get("webdav").and_then(|v| v.as_object()) {
       if let Some(u) = webdav_obj.get("url").and_then(|v| v.as_str()) {
@@ -1454,10 +1635,18 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
             .and_then(|v| v.as_str())
             .map(|s| s.trim().chars().take(120).collect())
             .unwrap_or_default();
-          if !role_str.is_empty() {
+          let cue_agent_uid = r_obj
+            .get("cueAgentUid")
+            .or_else(|| r_obj.get("cue_agent_uid"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+          if !role_str.is_empty() || cue_agent_uid.is_some() {
             member_roles.push(GroupMemberRole {
               member: m_key,
               role: role_str,
+              cue_agent_uid,
             });
           }
         }
@@ -2211,21 +2400,64 @@ mod tests {
     });
     let (migrated, _) = migrate_from_value(legacy).expect("migrate legacy settings");
     assert!(migrated.settings.reply_notification_enabled);
+    assert_eq!(migrated.settings.ui_zoom_percent, 100);
     assert!(migrated.settings.reply_sound_enabled);
+    assert_eq!(migrated.settings.reply_sound_preset, "crystal");
+    assert_eq!(migrated.settings.reply_sound_volume, 85);
+    assert!(migrated.settings.reply_sound_custom_name.is_none());
+    assert!(migrated.settings.reply_sound_custom_data_url.is_none());
     assert!(!migrated.settings.notify_only_when_background);
 
     let custom = json!({
       "version": 2,
       "accounts": [],
       "settings": {
+        "uiZoomPercent": 85,
         "replyNotificationEnabled": false,
         "replySoundEnabled": false,
+        "replySoundPreset": "marimba",
+        "replySoundVolume": 95,
+        "replySoundCustomName": "ding.wav",
+        "replySoundCustomDataUrl": "data:audio/wav;base64,AAAA",
         "notifyOnlyWhenBackground": true
       }
     });
     let (migrated_custom, _) = migrate_from_value(custom).expect("migrate custom notification settings");
     assert!(!migrated_custom.settings.reply_notification_enabled);
+    assert_eq!(migrated_custom.settings.ui_zoom_percent, 85);
     assert!(!migrated_custom.settings.reply_sound_enabled);
+    assert_eq!(migrated_custom.settings.reply_sound_preset, "marimba");
+    assert_eq!(migrated_custom.settings.reply_sound_volume, 95);
+    assert_eq!(migrated_custom.settings.reply_sound_custom_name.as_deref(), Some("ding.wav"));
+    assert_eq!(
+      migrated_custom.settings.reply_sound_custom_data_url.as_deref(),
+      Some("data:audio/wav;base64,AAAA")
+    );
     assert!(migrated_custom.settings.notify_only_when_background);
+
+    let invalid_preset = json!({
+      "version": 2,
+      "accounts": [],
+      "settings": {
+        "replySoundPreset": "unknown-tone"
+      }
+    });
+    let (migrated_invalid, _) = migrate_from_value(invalid_preset).expect("migrate invalid preset");
+    assert_eq!(migrated_invalid.settings.reply_sound_preset, "crystal");
+
+    let zoom_clamp = json!({
+      "version": 2,
+      "accounts": [],
+      "settings": { "uiZoomPercent": 40 }
+    });
+    let (migrated_low, _) = migrate_from_value(zoom_clamp).expect("migrate low zoom");
+    assert_eq!(migrated_low.settings.ui_zoom_percent, 70);
+    let zoom_high = json!({
+      "version": 2,
+      "accounts": [],
+      "settings": { "uiZoomPercent": 220 }
+    });
+    let (migrated_high, _) = migrate_from_value(zoom_high).expect("migrate high zoom");
+    assert_eq!(migrated_high.settings.ui_zoom_percent, 150);
   }
 }

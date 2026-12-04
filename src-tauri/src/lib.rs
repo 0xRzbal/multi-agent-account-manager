@@ -2,6 +2,7 @@ mod group_transport;
 mod platform;
 mod protocol_client;
 mod protocol_cue;
+mod protocol_dot;
 mod protocol_hark;
 mod protocol_muse;
 mod protocol_xiaodou;
@@ -56,6 +57,7 @@ async fn select_provider(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn add_account(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -66,6 +68,7 @@ async fn add_account(
   raw_cookies: Option<String>,
   proxy_pool_id: Option<String>,
   proxy_pool_node_id: Option<String>,
+  proxy_via_relay: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   mgr
     .add_account(
@@ -77,11 +80,13 @@ async fn add_account(
       raw_cookies.as_deref(),
       proxy_pool_id.as_deref(),
       proxy_pool_node_id.as_deref(),
+      proxy_via_relay,
     )
     .await
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn rename_account(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -92,6 +97,7 @@ async fn rename_account(
   timezone: Option<String>,
   proxy_pool_id: Option<String>,
   proxy_pool_node_id: Option<String>,
+  proxy_via_relay: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   mgr
     .update_account_settings(
@@ -103,6 +109,7 @@ async fn rename_account(
       timezone.as_deref(),
       proxy_pool_id.as_deref(),
       proxy_pool_node_id.as_deref(),
+      proxy_via_relay,
     )
     .await
 }
@@ -175,6 +182,57 @@ async fn refresh_cue_account_status(
 }
 
 #[tauri::command]
+async fn sync_cue_agents(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.sync_cue_agents(&app, &uuid).await
+}
+
+#[tauri::command]
+async fn select_cue_agent(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  uuid: String,
+  agent_uid: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.select_cue_agent(&app, &uuid, &agent_uid).await
+}
+
+#[tauri::command]
+async fn save_cue_custom_role(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  uuid: String,
+  role_id: Option<String>,
+  name: String,
+  session_uid: Option<String>,
+  role_prompt: Option<String>,
+) -> Result<ManagerSnapshot, String> {
+  mgr
+    .save_cue_custom_role(
+      &app,
+      &uuid,
+      role_id.as_deref(),
+      &name,
+      session_uid.as_deref(),
+      role_prompt.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn delete_cue_custom_role(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  uuid: String,
+  role_id: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.delete_cue_custom_role(&app, &uuid, &role_id).await
+}
+
+#[tauri::command]
 async fn logout_cue_account(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -220,6 +278,59 @@ async fn logout_xiaodou_account(
     return Err("仅账号管理页可以退出小豆账号".to_string());
   }
   mgr.logout_xiaodou_account(&app, &uuid).await
+}
+
+#[tauri::command]
+async fn start_dot_browser_login(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以发起 ChatGPT Dot 授权登录".to_string());
+  }
+  mgr.start_dot_browser_login(&app, &uuid).await
+}
+
+#[tauri::command]
+async fn cancel_dot_browser_login(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以取消 ChatGPT Dot 登录等待".to_string());
+  }
+  mgr.cancel_dot_browser_login(&app, &uuid).await
+}
+
+#[tauri::command]
+async fn complete_dot_oauth_callback(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+  input: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以导入 ChatGPT Dot 授权凭据".to_string());
+  }
+  mgr.complete_dot_oauth_callback(&app, &uuid, &input).await
+}
+
+#[tauri::command]
+async fn logout_dot_account(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以退出 ChatGPT Dot 账号".to_string());
+  }
+  mgr.logout_dot_account(&app, &uuid).await
 }
 
 #[tauri::command]
@@ -537,6 +648,22 @@ async fn set_modal_active(
 }
 
 #[tauri::command]
+async fn set_ui_zoom(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  zoom_percent: u16,
+  persist: Option<bool>,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以修改缩放比例".to_string());
+  }
+  mgr
+    .set_ui_zoom(&app, zoom_percent, persist.unwrap_or(true))
+    .await
+}
+
+#[tauri::command]
 async fn set_desktop_drawer_open(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -550,8 +677,13 @@ async fn set_desktop_left_pane_width(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
   width: f64,
+  top_offset: Option<f64>,
+  viewport_width: Option<f64>,
+  viewport_height: Option<f64>,
 ) -> Result<(), String> {
-  mgr.set_desktop_left_pane_width(&app, width).await
+  mgr
+    .set_desktop_left_pane_width(&app, width, top_offset, viewport_width, viewport_height)
+    .await
 }
 
 #[tauri::command]
@@ -637,7 +769,9 @@ async fn trigger_quota_sync(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn test_account_proxy(
+  app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
   webview: tauri::Webview,
   provider_id: String,
@@ -645,17 +779,46 @@ async fn test_account_proxy(
   account_uuid: Option<String>,
   proxy_pool_id: Option<String>,
   proxy_pool_node_id: Option<String>,
+  proxy_via_relay: Option<bool>,
 ) -> Result<ProxyTestResult, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以测试代理连接".to_string());
   }
   mgr
     .test_account_proxy(
+      &app,
       &provider_id,
       &proxy_url,
       account_uuid.as_deref(),
       proxy_pool_id.as_deref(),
       proxy_pool_node_id.as_deref(),
+      proxy_via_relay,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn update_relay_proxy_settings(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  enabled: bool,
+  pool_id: Option<String>,
+  node_id: Option<String>,
+  manual_url: Option<String>,
+  bypass_tun: Option<bool>,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以配置全局前置线路代理".to_string());
+  }
+  mgr
+    .update_relay_proxy_settings(
+      &app,
+      enabled,
+      pool_id.as_deref(),
+      node_id.as_deref(),
+      manual_url.as_deref(),
+      bypass_tun,
     )
     .await
 }
@@ -795,8 +958,14 @@ async fn update_app_settings(
   isolate_same_proxy_keep_alive: Option<bool>,
   silent_sync_interval_mins: Option<u16>,
   enable_protocol_transport: Option<bool>,
+  ui_zoom_percent: Option<u16>,
   reply_notification_enabled: Option<bool>,
   reply_sound_enabled: Option<bool>,
+  reply_sound_preset: Option<String>,
+  reply_sound_volume: Option<u8>,
+  reply_sound_custom_name: Option<String>,
+  reply_sound_custom_data_url: Option<String>,
+  clear_reply_sound_custom: Option<bool>,
   notify_only_when_background: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
@@ -811,8 +980,14 @@ async fn update_app_settings(
       isolate_same_proxy_keep_alive,
       silent_sync_interval_mins,
       enable_protocol_transport,
+      ui_zoom_percent,
       reply_notification_enabled,
       reply_sound_enabled,
+      reply_sound_preset,
+      reply_sound_volume,
+      reply_sound_custom_name,
+      reply_sound_custom_data_url,
+      clear_reply_sound_custom,
       notify_only_when_background,
     )
     .await
@@ -1643,8 +1818,11 @@ pub fn run() {
           tauri::LogicalPosition::new(0.0, 0.0),
           tauri::LogicalSize::new(1240.0, 800.0),
         )?;
+        let initial_zoom = session_mgr.ui_zoom_factor();
         #[cfg(windows)]
-        platform::lock_windows_manager_webview_zoom(&_manager_wv);
+        platform::lock_windows_manager_webview_zoom(&_manager_wv, initial_zoom);
+        #[cfg(not(windows))]
+        let _ = _manager_wv.set_zoom(initial_zoom);
 
         let app_for_resize = app.handle().clone();
         let mgr_for_resize = Arc::clone(&session_mgr);
@@ -1684,12 +1862,16 @@ pub fn run() {
       #[cfg(mobile)]
       {
         let _ = APP_TITLE;
-        tauri::WebviewWindowBuilder::new(
+        let mobile_wv = tauri::WebviewWindowBuilder::new(
           app,
           "manager",
           tauri::WebviewUrl::App("index.html".into()),
         )
         .build()?;
+        #[cfg(target_os = "ios")]
+        let _ = mobile_wv.set_zoom(session_mgr.ui_zoom_factor());
+        #[cfg(target_os = "android")]
+        let _ = mobile_wv;
       }
 
       {
@@ -1740,6 +1922,7 @@ pub fn run() {
       add_account,
       rename_account,
       test_account_proxy,
+      update_relay_proxy_settings,
       fetch_subscription_nodes,
       save_proxy_pool,
       delete_proxy_pool,
@@ -1750,10 +1933,18 @@ pub fn run() {
       start_cue_browser_login,
       import_cue_token_or_cookies,
       refresh_cue_account_status,
+      sync_cue_agents,
+      select_cue_agent,
+      save_cue_custom_role,
+      delete_cue_custom_role,
       logout_cue_account,
       start_xiaodou_qr_login,
       poll_xiaodou_qr_login,
       logout_xiaodou_account,
+      start_dot_browser_login,
+      cancel_dot_browser_login,
+      complete_dot_oauth_callback,
+      logout_dot_account,
       send_xiaodou_sms_code,
       login_xiaodou_sms_code,
       open_xiaodou_sso_login,
@@ -1779,6 +1970,7 @@ pub fn run() {
       reveal_downloaded_file,
       switch_account,
       set_modal_active,
+      set_ui_zoom,
       set_desktop_drawer_open,
       set_desktop_left_pane_width,
       set_app_theme,

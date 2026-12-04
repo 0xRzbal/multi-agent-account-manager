@@ -3177,13 +3177,14 @@ pub async fn authenticate_macos_web_session(
 }
 
 #[cfg(windows)]
-pub fn lock_windows_manager_webview_zoom(webview: &tauri::Webview) {
-  let _ = webview.with_webview(|pwv| unsafe {
+pub fn lock_windows_manager_webview_zoom(webview: &tauri::Webview, initial_zoom: f64) {
+  let clamped_zoom = initial_zoom.clamp(0.7, 1.5);
+  let _ = webview.with_webview(move |pwv| unsafe {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings5;
     use windows::core::Interface;
 
     let controller = pwv.controller();
-    let _ = controller.SetZoomFactor(1.0);
+    let _ = controller.SetZoomFactor(clamped_zoom);
     if let Ok(core) = controller.CoreWebView2() {
       if let Ok(settings) = core.Settings() {
         let _ = settings.SetIsZoomControlEnabled(false);

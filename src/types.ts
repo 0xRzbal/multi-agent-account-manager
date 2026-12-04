@@ -67,6 +67,14 @@ export interface NotificationClickTarget {
   groupId: string | null;
 }
 
+export interface RelayProxyConfig {
+  enabled: boolean;
+  poolId?: string | null;
+  nodeId?: string | null;
+  manualUrl?: string | null;
+  bypassTun?: boolean;
+}
+
 export interface AppSettings {
   minimizeToTray: boolean;
   globalShortcut: string;
@@ -74,9 +82,15 @@ export interface AppSettings {
   isolateSameProxyKeepAlive: boolean;
   silentSyncIntervalMins: number;
   enableProtocolTransport?: boolean;
+  uiZoomPercent?: number;
   replyNotificationEnabled?: boolean;
   replySoundEnabled?: boolean;
+  replySoundPreset?: string;
+  replySoundVolume?: number;
+  replySoundCustomName?: string | null;
+  replySoundCustomDataUrl?: string | null;
   notifyOnlyWhenBackground?: boolean;
+  relayProxy?: RelayProxyConfig;
   webdav?: WebDavConfig;
 }
 
@@ -137,6 +151,17 @@ export interface ProxyPool {
   bypassTun?: boolean;
 }
 
+export interface CueAgentProfile {
+  agentUid: string;
+  sessionUid: string;
+  name: string;
+  description?: string | null;
+  avatarUrl?: string | null;
+  isManus: boolean;
+  isCustom?: boolean;
+  rolePrompt?: string | null;
+}
+
 export interface AccountRecord {
   providerId: ProviderId;
   uuid: string;
@@ -144,6 +169,7 @@ export interface AccountRecord {
   createdAtMs: number;
   autoAlias: boolean;
   proxyUrl: string | null;
+  proxyViaRelay?: boolean;
   proxyPoolId?: string | null;
   proxyPoolNodeId?: string | null;
   timezone: string | null;
@@ -155,6 +181,8 @@ export interface AccountRecord {
   cookieExpiresAtMs: number | null;
   cookieSessionOnly: boolean;
   lightweightChat?: boolean;
+  cueAgents?: CueAgentProfile[];
+  activeCueAgentUid?: string | null;
 }
 
 export interface ConflictItem {
@@ -182,6 +210,7 @@ export interface GroupSharedSkill {
 export interface GroupMemberRole {
   member: AccountKey;
   role: string;
+  cueAgentUid?: string | null;
 }
 
 export type GroupWorkflowMode = "parallel" | "review" | "a2a_relay";
@@ -334,6 +363,8 @@ export interface ManagerSnapshot {
   accountErrors?: AccountPageError[];
   cueBrowserWaitingUuid?: string | null;
   harkBrowserWaitingUuid?: string | null;
+  dotBrowserWaitingUuid?: string | null;
+  dotOauthAuthorizeUrl?: string | null;
   officialRelayUrl?: string | null;
   protocolCaptureEnabled?: boolean;
   customProviders?: CustomProviderRecord[];

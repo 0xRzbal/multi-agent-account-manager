@@ -1086,14 +1086,163 @@ fn build_bypass_dns_block() -> Value {
   })
 }
 
+#[derive(Debug, Clone)]
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub struct RelayOutboundSpec {
+  pub outbound: Value,
+  pub bypass_tun: bool,
+  pub label: String,
+}
+
+#[derive(Debug, Clone)]
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub struct ChainedAccountSpec {
+  pub account_uuid: String,
+  pub landing_url: String,
+}
+
+pub fn build_manual_proxy_outbound(
+  raw_url: &str,
+  tag: &str,
+  detour: Option<&str>,
+  bind_interface: Option<&str>,
+) -> Result<Value, String> {
+  let parsed = crate::platform::parse_account_proxy(raw_url)?
+    .ok_or_else(|| "代理地址不能为空".to_string())?;
+  let server = parsed
+    .host_str()
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "代理地址缺少主机名".to_string())?
+    .trim_matches(['[', ']'])
+    .to_string();
+  let port = parsed
+    .port_or_known_default()
+    .ok_or_else(|| "代理地址缺少端口".to_string())?;
+
+  let mut out = serde_json::Map::new();
+  out.insert("tag".to_string(), json!(tag));
+  out.insert("server".to_string(), json!(server));
+  out.insert("server_port".to_string(), json!(port));
+
+  match parsed.scheme().to_ascii_lowercase().as_str() {
+    "http" => {
+      out.insert("type".to_string(), json!("http"));
+    }
+    "https" => {
+      out.insert("type".to_string(), json!("http"));
+      out.insert("tls".to_string(), json!({ "enabled": true }));
+    }
+    "socks" | "socks5" | "socks5h" => {
+      out.insert("type".to_string(), json!("socks"));
+      out.insert("version".to_string(), json!("5"));
+    }
+    other => return Err(format!("不支持的链式代理协议: {other}")),
+  }
+
+  let user = percent_decode(parsed.username());
+  if !user.is_empty() {
+    out.insert("username".to_string(), json!(user));
+  }
+  if let Some(pass_raw) = parsed.password() {
+    let pass = percent_decode(pass_raw);
+    if !pass.is_empty() {
+      out.insert("password".to_string(), json!(pass));
+    }
+  }
+
+  if let Some(d) = detour.map(str::trim).filter(|s| !s.is_empty()) {
+    out.insert("detour".to_string(), json!(d));
+  } else if let Some(iface) = bind_interface.map(str::trim).filter(|s| !s.is_empty()) {
+    out.insert("bind_interface".to_string(), json!(iface));
+  }
+
+  Ok(Value::Object(out))
+}
+
+pub fn resolve_relay_outbound(
+  relay: &crate::storage::RelayProxyConfig,
+  pools: &[ProxyPool],
+) -> Option<RelayOutboundSpec> {
+  if !relay.enabled {
+    return None;
+  }
+  if let Some(pid) = relay.pool_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let pool = pools.iter().find(|p| p.id == pid)?;
+    let bypass = relay.bypass_tun && pool.bypass_tun;
+    let pref = relay.node_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    if let Some(pref_id) = pref {
+      if let Some(node) = pool.subscription_nodes.iter().find(|n| n.enabled && n.id == pref_id) {
+        return Some(RelayOutboundSpec {
+          outbound: node.outbound.clone(),
+          bypass_tun: bypass,
+          label: format!("{} / {}", pool.name, node.name),
+        });
+      }
+      if let Some(manual_raw) = pref_id.strip_prefix("manual:") {
+        if let Ok(ob) = build_manual_proxy_outbound(manual_raw, "out_relay", None, None) {
+          return Some(RelayOutboundSpec {
+            outbound: ob,
+            bypass_tun: bypass,
+            label: format!("{} / {}", pool.name, manual_raw),
+          });
+        }
+      }
+    }
+
+    if let Some(node) = pool.subscription_nodes.iter().find(|n| n.enabled) {
+      return Some(RelayOutboundSpec {
+        outbound: node.outbound.clone(),
+        bypass_tun: bypass,
+        label: format!("{} / {}", pool.name, node.name),
+      });
+    }
+    if let Some(first_proxy) = pool.proxies.first() {
+      if let Ok(ob) = build_manual_proxy_outbound(first_proxy, "out_relay", None, None) {
+        return Some(RelayOutboundSpec {
+          outbound: ob,
+          bypass_tun: bypass,
+          label: format!("{} / {}", pool.name, first_proxy),
+        });
+      }
+    }
+    return None;
+  }
+
+  let manual = relay
+    .manual_url
+    .as_deref()
+    .map(str::trim)
+    .filter(|s| !s.is_empty())?;
+  let ob = build_manual_proxy_outbound(manual, "out_relay", None, None).ok()?;
+  Some(RelayOutboundSpec {
+    outbound: ob,
+    bypass_tun: relay.bypass_tun,
+    label: manual.to_string(),
+  })
+}
+
 #[cfg(any(desktop, test))]
+#[allow(dead_code)]
 pub fn build_singbox_config(
   entries: &[(u16, &SubscriptionNode, bool)],
   bypass_iface: Option<&str>,
 ) -> Value {
-  let mut inbounds = Vec::with_capacity(entries.len());
-  let mut outbounds = Vec::with_capacity(entries.len() + 2);
-  let mut rules = Vec::with_capacity(entries.len());
+  build_singbox_config_full(entries, None, None, &[], bypass_iface)
+}
+
+#[cfg(any(desktop, test))]
+pub fn build_singbox_config_full(
+  entries: &[(u16, &SubscriptionNode, bool)],
+  relay: Option<&RelayOutboundSpec>,
+  relay_port: Option<u16>,
+  chained: &[(u16, &ChainedAccountSpec)],
+  bypass_iface: Option<&str>,
+) -> Value {
+  let mut inbounds = Vec::with_capacity(entries.len() + chained.len() + 1);
+  let mut outbounds = Vec::with_capacity(entries.len() + chained.len() + 3);
+  let mut rules = Vec::with_capacity(entries.len() + chained.len() + 1);
   let mut any_bypass = false;
 
   for (idx, (port, node, bypass_tun)) in entries.iter().enumerate() {
@@ -1122,6 +1271,54 @@ pub fn build_singbox_config(
       "outbound": out_tag,
     }));
   }
+
+  if let Some(relay_spec) = relay {
+    let mut ob = match relay_spec.outbound.clone() {
+      Value::Object(map) => map,
+      _ => serde_json::Map::new(),
+    };
+    ob.insert("tag".to_string(), json!("out_relay"));
+    ob.remove("detour");
+    if relay_spec.bypass_tun {
+      if let Some(iface) = bypass_iface {
+        ob.insert("bind_interface".to_string(), json!(iface));
+        any_bypass = true;
+      }
+    }
+    outbounds.push(Value::Object(ob));
+
+    if let Some(rp) = relay_port {
+      inbounds.push(json!({
+        "type": "mixed",
+        "tag": "in_relay",
+        "listen": "127.0.0.1",
+        "listen_port": rp,
+      }));
+      rules.push(json!({
+        "inbound": ["in_relay"],
+        "outbound": "out_relay",
+      }));
+    }
+
+    for (idx, (port, spec)) in chained.iter().enumerate() {
+      let in_tag = format!("in_chain_{idx}");
+      let out_tag = format!("out_chain_{idx}");
+      if let Ok(ob_val) = build_manual_proxy_outbound(&spec.landing_url, &out_tag, Some("out_relay"), None) {
+        inbounds.push(json!({
+          "type": "mixed",
+          "tag": in_tag,
+          "listen": "127.0.0.1",
+          "listen_port": port,
+        }));
+        outbounds.push(ob_val);
+        rules.push(json!({
+          "inbound": [in_tag],
+          "outbound": out_tag,
+        }));
+      }
+    }
+  }
+
   outbounds.push(json!({
     "type": "direct",
     "tag": "direct",
@@ -1246,6 +1443,9 @@ mod desktop_runtime {
   static CHILD_STATE: OnceLock<Mutex<Option<ManagedChild>>> = OnceLock::new();
   static POOL_LOCAL_URLS: OnceLock<std::sync::RwLock<HashMap<String, Vec<PoolLocalNode>>>> =
     OnceLock::new();
+  static CHAINED_ACCOUNT_URLS: OnceLock<std::sync::RwLock<HashMap<String, Url>>> =
+    OnceLock::new();
+  static RELAY_LOCAL_URL: OnceLock<std::sync::RwLock<Option<Url>>> = OnceLock::new();
 
   pub fn resolve_singbox_binary() -> Result<PathBuf, String> {
     #[cfg(windows)]
@@ -1377,6 +1577,16 @@ mod desktop_runtime {
         w.clear();
       }
     }
+    if let Some(map) = CHAINED_ACCOUNT_URLS.get() {
+      if let Ok(mut w) = map.write() {
+        w.clear();
+      }
+    }
+    if let Some(lock) = RELAY_LOCAL_URL.get() {
+      if let Ok(mut w) = lock.write() {
+        *w = None;
+      }
+    }
   }
 
   pub fn get_pool_local_nodes(pool_id: &str) -> Vec<PoolLocalNode> {
@@ -1392,6 +1602,21 @@ mod desktop_runtime {
       .into_iter()
       .map(|n| n.url)
       .collect()
+  }
+
+  pub fn get_chained_account_proxy(account_uuid: &str) -> Option<Url> {
+    CHAINED_ACCOUNT_URLS
+      .get()
+      .and_then(|m| m.read().ok())
+      .and_then(|r| r.get(account_uuid).cloned())
+  }
+
+  #[allow(dead_code)]
+  pub fn get_relay_local_proxy() -> Option<Url> {
+    RELAY_LOCAL_URL
+      .get()
+      .and_then(|m| m.read().ok())
+      .and_then(|r| r.clone())
   }
 
   fn runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1457,7 +1682,23 @@ mod desktop_runtime {
     }
   }
 
+  #[allow(dead_code)]
   pub async fn sync_pools(app: &AppHandle, pools: &[ProxyPool]) -> Result<(), String> {
+    sync_runtime(
+      app,
+      pools,
+      &crate::storage::RelayProxyConfig::default(),
+      &[],
+    )
+    .await
+  }
+
+  pub async fn sync_runtime(
+    app: &AppHandle,
+    pools: &[ProxyPool],
+    relay: &crate::storage::RelayProxyConfig,
+    accounts: &[crate::storage::AccountRecord],
+  ) -> Result<(), String> {
     let mut flat_items: Vec<(String, &SubscriptionNode, bool)> = Vec::new();
     for pool in pools {
       for node in collect_active_pool_nodes(pool) {
@@ -1465,12 +1706,42 @@ mod desktop_runtime {
       }
     }
 
-    if flat_items.is_empty() {
+    let relay_spec = resolve_relay_outbound(relay, pools);
+    let chained_specs: Vec<ChainedAccountSpec> = if relay_spec.is_some() {
+      accounts
+        .iter()
+        .filter(|a| a.proxy_pool_id.is_none() && a.proxy_via_relay)
+        .filter_map(|a| {
+          let raw = a.proxy_url.as_deref()?.trim();
+          if raw.is_empty() {
+            return None;
+          }
+          let resolved = crate::platform::resolve_proxy_url_template(
+            raw,
+            a.provider_id.as_str(),
+            &a.uuid,
+            Some(&a.alias),
+          );
+          if build_manual_proxy_outbound(&resolved, "check", Some("out_relay"), None).is_err() {
+            return None;
+          }
+          Some(ChainedAccountSpec {
+            account_uuid: a.uuid.clone(),
+            landing_url: resolved,
+          })
+        })
+        .collect()
+    } else {
+      Vec::new()
+    };
+
+    if flat_items.is_empty() && relay_spec.is_none() {
       shutdown_all();
       return Ok(());
     }
 
-    let any_bypass = flat_items.iter().any(|(_, _, bypass)| *bypass);
+    let any_bypass = flat_items.iter().any(|(_, _, bypass)| *bypass)
+      || relay_spec.as_ref().is_some_and(|r| r.bypass_tun);
     let bypass_iface = if any_bypass {
       detect_physical_bypass_interface()
     } else {
@@ -1490,6 +1761,20 @@ mod desktop_runtime {
       hasher.update(node.outbound.to_string().as_bytes());
       hasher.update(b"\n");
     }
+    if let Some(ref rs) = relay_spec {
+      hasher.update(b"RELAY|");
+      hasher.update(if rs.bypass_tun { b"1" } else { b"0" });
+      hasher.update(b"|");
+      hasher.update(rs.outbound.to_string().as_bytes());
+      hasher.update(b"\n");
+      for cs in &chained_specs {
+        hasher.update(b"CHAIN|");
+        hasher.update(cs.account_uuid.as_bytes());
+        hasher.update(b"|");
+        hasher.update(cs.landing_url.as_bytes());
+        hasher.update(b"\n");
+      }
+    }
     let next_hash = format!("{:x}", hasher.finalize());
 
     {
@@ -1506,14 +1791,40 @@ mod desktop_runtime {
       }
     }
 
+    let total_ports = flat_items.len()
+      + if relay_spec.is_some() { 1 } else { 0 }
+      + chained_specs.len();
     let bin = resolve_singbox_binary()?;
-    let ports = allocate_free_ports(flat_items.len())?;
-    let cfg_entries: Vec<(u16, &SubscriptionNode, bool)> = ports
+    let ports = allocate_free_ports(total_ports)?;
+
+    let pool_ports = &ports[..flat_items.len()];
+    let mut cursor = flat_items.len();
+    let relay_port = if relay_spec.is_some() {
+      let p = ports[cursor];
+      cursor += 1;
+      Some(p)
+    } else {
+      None
+    };
+    let chain_ports = &ports[cursor..];
+
+    let cfg_entries: Vec<(u16, &SubscriptionNode, bool)> = pool_ports
       .iter()
       .zip(flat_items.iter())
       .map(|(p, (_, n, bypass))| (*p, *n, *bypass))
       .collect();
-    let cfg_json = build_singbox_config(&cfg_entries, bypass_iface.as_deref());
+    let chained_entries: Vec<(u16, &ChainedAccountSpec)> = chain_ports
+      .iter()
+      .zip(chained_specs.iter())
+      .map(|(p, s)| (*p, s))
+      .collect();
+    let cfg_json = build_singbox_config_full(
+      &cfg_entries,
+      relay_spec.as_ref(),
+      relay_port,
+      &chained_entries,
+      bypass_iface.as_deref(),
+    );
     let cfg_path = runtime_dir(app)?.join("sing-box-runtime.json");
     let cfg_bytes =
       serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("序列化 sing-box 配置失败: {e}"))?;
@@ -1528,7 +1839,7 @@ mod desktop_runtime {
     }
 
     let mut next_map: HashMap<String, Vec<PoolLocalNode>> = HashMap::new();
-    for ((pid, node, _), port) in flat_items.iter().zip(ports.iter()) {
+    for ((pid, node, _), port) in flat_items.iter().zip(pool_ports.iter()) {
       if let Ok(u) = Url::parse(&format!("http://127.0.0.1:{port}")) {
         next_map.entry(pid.clone()).or_default().push(PoolLocalNode {
           node_id: node.id.clone(),
@@ -1538,9 +1849,25 @@ mod desktop_runtime {
       }
     }
 
+    let next_relay_url = relay_port.and_then(|p| Url::parse(&format!("http://127.0.0.1:{p}")).ok());
+    let mut next_chained_map: HashMap<String, Url> = HashMap::new();
+    for (spec, port) in chained_specs.iter().zip(chain_ports.iter()) {
+      if let Ok(u) = Url::parse(&format!("http://127.0.0.1:{port}")) {
+        next_chained_map.insert(spec.account_uuid.clone(), u);
+      }
+    }
+
     let url_lock = POOL_LOCAL_URLS.get_or_init(|| std::sync::RwLock::new(HashMap::new()));
     if let Ok(mut w) = url_lock.write() {
       *w = next_map;
+    }
+    let relay_lock = RELAY_LOCAL_URL.get_or_init(|| std::sync::RwLock::new(None));
+    if let Ok(mut w) = relay_lock.write() {
+      *w = next_relay_url;
+    }
+    let chain_lock = CHAINED_ACCOUNT_URLS.get_or_init(|| std::sync::RwLock::new(HashMap::new()));
+    if let Ok(mut w) = chain_lock.write() {
+      *w = next_chained_map;
     }
 
     let child_lock = CHILD_STATE.get_or_init(|| Mutex::new(None));
@@ -1552,6 +1879,81 @@ mod desktop_runtime {
     }
 
     Ok(())
+  }
+
+  pub async fn probe_chained_proxy_temp(
+    app: &AppHandle,
+    relay_spec: &RelayOutboundSpec,
+    landing_url: &str,
+    entry_url: &str,
+  ) -> Result<crate::platform::ProxyTestResult, String> {
+    let _ = build_manual_proxy_outbound(landing_url, "out_chain_0", Some("out_relay"), None)?;
+    let bin = resolve_singbox_binary()?;
+    let port = *allocate_free_ports(1)?
+      .first()
+      .ok_or_else(|| "分配本地链式测速端口失败".to_string())?;
+    let bypass_iface = if relay_spec.bypass_tun {
+      detect_physical_bypass_interface()
+    } else {
+      None
+    };
+    let chain_spec = ChainedAccountSpec {
+      account_uuid: "probe".to_string(),
+      landing_url: landing_url.to_string(),
+    };
+    let chained = [(port, &chain_spec)];
+    let cfg_json = build_singbox_config_full(
+      &[],
+      Some(relay_spec),
+      None,
+      &chained,
+      bypass_iface.as_deref(),
+    );
+    let cfg_path = runtime_dir(app)?.join("sing-box-chain-test.json");
+    let cfg_bytes =
+      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("序列化链式测速配置失败: {e}"))?;
+    std::fs::write(&cfg_path, cfg_bytes)
+      .map_err(|e| format!("写入链式测速配置失败: {e}"))?;
+
+    let mut child = match spawn_singbox_process(&bin, &cfg_path) {
+      Ok(c) => c,
+      Err(err) => {
+        let _ = std::fs::remove_file(&cfg_path);
+        return Err(err);
+      }
+    };
+    if let Err(err) = wait_port_ready(port, &mut child).await {
+      let _ = child.kill();
+      let _ = child.wait();
+      let _ = std::fs::remove_file(&cfg_path);
+      return Err(err);
+    }
+
+    let local_proxy = format!("http://127.0.0.1:{port}");
+    let (res, exit_info) = tokio::join!(
+      crate::platform::test_account_proxy(entry_url, &local_proxy),
+      crate::platform::probe_proxy_exit_ip(&local_proxy)
+    );
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&cfg_path);
+
+    let mut result = res?;
+    let route_tag = format!("中转({}) → 落地代理", relay_spec.label);
+    result.route_label = Some(route_tag.clone());
+    if let Some((ip, loc)) = exit_info {
+      let loc_part = loc
+        .as_ref()
+        .map(|l| format!(" ({l})"))
+        .unwrap_or_default();
+      result.exit_ip = Some(ip.clone());
+      result.exit_location = loc;
+      result.message = format!("{route_tag} · {} · 出口 {ip}{loc_part}", result.message);
+    } else {
+      result.message = format!("{route_tag} · {}", result.message);
+    }
+    Ok(result)
   }
 
   pub async fn test_subscription_nodes_temp(
@@ -1661,9 +2063,10 @@ mod desktop_runtime {
 }
 
 #[cfg(desktop)]
+#[allow(unused_imports)]
 pub use desktop_runtime::{
-  get_pool_local_nodes, get_pool_local_proxies, shutdown_all, sync_pools,
-  test_subscription_nodes_temp,
+  get_chained_account_proxy, get_pool_local_nodes, get_pool_local_proxies, get_relay_local_proxy,
+  probe_chained_proxy_temp, shutdown_all, sync_pools, sync_runtime, test_subscription_nodes_temp,
 };
 
 #[cfg(not(desktop))]
@@ -1674,6 +2077,27 @@ pub fn get_pool_local_nodes(_pool_id: &str) -> Vec<PoolLocalNode> {
 #[cfg(not(desktop))]
 pub fn get_pool_local_proxies(_pool_id: &str) -> Vec<Url> {
   Vec::new()
+}
+
+#[cfg(not(desktop))]
+pub fn get_chained_account_proxy(_account_uuid: &str) -> Option<Url> {
+  None
+}
+
+#[cfg(not(desktop))]
+#[allow(dead_code)]
+pub fn get_relay_local_proxy() -> Option<Url> {
+  None
+}
+
+#[cfg(not(desktop))]
+pub async fn probe_chained_proxy_temp(
+  _app: &tauri::AppHandle,
+  _relay_spec: &RelayOutboundSpec,
+  _landing_url: &str,
+  _entry_url: &str,
+) -> Result<crate::platform::ProxyTestResult, String> {
+  Err("当前平台不支持内置 sing-box 二级链式代理测试".to_string())
 }
 
 #[cfg(not(desktop))]
@@ -1863,6 +2287,63 @@ default            192.168.1.1        UGScIg                en0
         .unwrap();
       let _ = std::fs::remove_file(&tmp);
       assert!(status.success(), "sing-box check failed for test bypass config");
+    }
+  }
+
+  #[test]
+  fn build_singbox_config_supports_two_hop_detour_chain() {
+    let nodes = parse_subscription_content(
+      "vless://11111111-2222-3333-4444-555555555555@relay.example.com:443?security=tls&sni=relay.example.com#Relay",
+    )
+    .unwrap();
+    let pool = ProxyPool {
+      id: "pool_relay".to_string(),
+      name: "机场".to_string(),
+      proxies: Vec::new(),
+      timezone: None,
+      subscription_url: None,
+      node_filter: None,
+      subscription_nodes: nodes.clone(),
+      subscription_updated_at_ms: None,
+      bypass_tun: true,
+    };
+    let relay_cfg = crate::storage::RelayProxyConfig {
+      enabled: true,
+      pool_id: Some("pool_relay".to_string()),
+      node_id: Some(nodes[0].id.clone()),
+      manual_url: None,
+      bypass_tun: true,
+    };
+    let relay_spec = resolve_relay_outbound(&relay_cfg, &[pool]).expect("relay spec");
+    let chain = ChainedAccountSpec {
+      account_uuid: "11111111-1111-4111-8111-111111111111".to_string(),
+      landing_url: "socks5://user1:pass1@1.2.3.4:1080".to_string(),
+    };
+    let cfg = build_singbox_config_full(
+      &[],
+      Some(&relay_spec),
+      Some(28100),
+      &[(28101, &chain)],
+      Some("en0"),
+    );
+    assert_eq!(cfg["outbounds"][0]["tag"], json!("out_relay"));
+    assert_eq!(cfg["outbounds"][0]["bind_interface"], json!("en0"));
+    assert_eq!(cfg["outbounds"][1]["tag"], json!("out_chain_0"));
+    assert_eq!(cfg["outbounds"][1]["detour"], json!("out_relay"));
+    assert!(cfg["outbounds"][1].get("bind_interface").is_none());
+    assert_eq!(cfg["inbounds"].as_array().unwrap().len(), 2);
+
+    if let Ok(bin) = desktop_runtime::resolve_singbox_binary() {
+      let tmp = std::env::temp_dir().join(format!("singbox-chain-{}.json", uuid::Uuid::new_v4()));
+      std::fs::write(&tmp, serde_json::to_vec_pretty(&cfg).unwrap()).unwrap();
+      let status = std::process::Command::new(&bin)
+        .arg("check")
+        .arg("-c")
+        .arg(&tmp)
+        .status()
+        .unwrap();
+      let _ = std::fs::remove_file(&tmp);
+      assert!(status.success(), "sing-box check failed for 2-hop chain config");
     }
   }
 }
