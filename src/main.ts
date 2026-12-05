@@ -1,6 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { escapeHtml, getLanguage, setLanguage, t, tHtml } from "./i18n";
+import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
+
+function localizeProviderName(prov: Pick<ProviderInfo, "name"> | null | undefined): string {
+  const raw = prov?.name ?? "";
+  return raw ? t(raw) : "";
+}
+
+function localizeProviderShortName(prov: Pick<ProviderInfo, "shortName"> | null | undefined): string {
+  const raw = prov?.shortName ?? "";
+  return raw ? t(raw) : "";
+}
+
+function localizeAccountAlias(alias: string | null | undefined): string {
+  const clean = (alias ?? "").trim();
+  return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
+}
 import "./styles.css";
 import type {
   AccountKey,
@@ -22,6 +37,10 @@ import type {
   GroupWorkflowMode,
   ImportSyncBundleResponse,
   InstallUpdateOutcome,
+  CloudSyncConfigQrResult,
+  CloudSyncProvider,
+  CloudSyncPushResult,
+  CloudSyncTestResult,
   LanSyncShareInfo,
   ManagerSnapshot,
   NotificationClickTarget,
@@ -38,8 +57,6 @@ import type {
   ThemeMode,
   UpdateCheckResult,
   UpdateProgressEvent,
-  WebDavPushResult,
-  WebDavTestResult,
 } from "./types";
 
 type AccountDraft = {
@@ -270,19 +287,45 @@ type ModalMode =
       lanPullPassDraft: string;
       lanPullBusy?: boolean;
       lanScanBusy?: boolean;
+      cloudProvider: CloudSyncProvider;
+      cloudDraftsByProvider?: Partial<
+        Record<
+          CloudSyncProvider,
+          {
+            url: string;
+            username: string;
+            password: string;
+            filename: string;
+            authHeaderName: string;
+            authToken: string;
+            gistId: string;
+            slotId: string;
+          }
+        >
+      >;
       webdavUrlDraft: string;
       webdavUserDraft: string;
       webdavPassDraft: string;
       webdavFilenameDraft: string;
+      cloudAuthHeaderDraft: string;
+      cloudAuthTokenDraft: string;
+      cloudGistIdDraft: string;
+      cloudSlotIdDraft: string;
       webdavSyncPassDraft: string;
       webdavAutoEnabled: boolean;
       webdavAutoPullStartup: boolean;
+      cloudAutoPushOnAuth: boolean;
+      cloudAutoPullOnResume: boolean;
       webdavAutoIntervalMins: number;
       webdavAutoIncludeProxy: boolean;
       webdavTestBusy?: boolean;
       webdavPushBusy?: boolean;
       webdavPullBusy?: boolean;
       webdavAutoSaving?: boolean;
+      cloudConfigQr?: CloudSyncConfigQrResult | null;
+      cloudConfigQrBusy?: boolean;
+      cloudConfigImportDraft: string;
+      cloudConfigImportBusy?: boolean;
       webdavHint?: string;
       fileExportPassDraft: string;
       fileExportResult?: ExportSyncBundleResponse | null;
@@ -865,7 +908,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
     if (acc.authState === "logged_out") {
       items.push({
         acc,
-        providerName: prov.shortName,
+        providerName: localizeProviderShortName(prov),
         issueType: "logged_out",
         issueText: t("登录已失效"),
         replacement: findBestAvailableAccount(state, acc.providerId, acc.uuid),
@@ -873,15 +916,15 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
     } else if (pageError) {
       items.push({
         acc,
-        providerName: prov.shortName,
+        providerName: localizeProviderShortName(prov),
         issueType: "error",
-        issueText: pageError,
+        issueText: tBackend(pageError),
         replacement: findBestAvailableAccount(state, acc.providerId, acc.uuid),
       });
     } else if (presence.state === "limited") {
       items.push({
         acc,
-        providerName: prov.shortName,
+        providerName: localizeProviderShortName(prov),
         issueType: "limited",
         issueText: t("额度耗尽{0}", presence.resetText ? ` (${presence.resetText})` : ""),
         replacement: findBestAvailableAccount(state, acc.providerId, acc.uuid),
@@ -889,7 +932,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
     } else if (cookieInfo && (cookieInfo.tone === "expired" || cookieInfo.tone === "critical")) {
       items.push({
         acc,
-        providerName: prov.shortName,
+        providerName: localizeProviderShortName(prov),
         issueType: cookieInfo.tone === "expired" ? "cookie_expired" : "cookie_expiring",
         issueText: cookieInfo.shortText,
         replacement: findBestAvailableAccount(state, acc.providerId, acc.uuid),
@@ -1496,7 +1539,7 @@ function dismissDesktopNoticeNow(): void {
 
 function scheduleDesktopNoticeDismiss(text: string): void {
   clearDesktopNoticeTimer();
-  const isErr = /失败|错误|异常|拒绝|无法|失效|超时/.test(text);
+  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|failed|error|denied|invalid|expired|timeout|forbidden/i.test(text);
   const delayMs = isErr ? 5000 : 2800;
   desktopNoticeTimer = window.setTimeout(() => {
     desktopNoticeTimer = undefined;
@@ -1523,9 +1566,10 @@ function syncDesktopNoticeAutoDismiss(state: ManagerSnapshot): void {
 }
 
 function renderDesktopNoticeToast(state: ManagerSnapshot): string {
-  const text = state.notice?.trim();
-  if (!text) return "";
-  const isErr = /失败|错误|异常|拒绝|无法|失效|超时/.test(text);
+  const rawText = state.notice?.trim();
+  if (!rawText) return "";
+  const text = tBackend(rawText);
+  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|failed|error|denied|invalid|expired|timeout|forbidden/i.test(rawText);
   return `
     <div id="wx-top-toast" class="wx-top-toast ${isErr ? "is-error" : "is-info"}" role="status" aria-live="polite">
       <span class="wx-top-toast-dot" aria-hidden="true"></span>
@@ -1712,7 +1756,7 @@ function buildSidebarQuotaSummary(
       wideText: limitedLabel,
       narrowText: t("已限额"),
       resetText,
-      title: [acc.quotaText || limitedLabel, d?.planSubtext].filter(Boolean).join(" · "),
+      title: [acc.quotaText ? tBackend(acc.quotaText) : limitedLabel, d?.planSubtext ? tBackend(d.planSubtext) : ""].filter(Boolean).join(" · "),
     };
   }
 
@@ -1732,7 +1776,7 @@ function buildSidebarQuotaSummary(
       const parts: string[] = [];
       if (primaryPct !== null) parts.push(t(primaryKey, primaryPct));
       if (secondaryPct !== null) parts.push(t(secondaryKey, secondaryPct));
-      const fallback = splitQuotaValue(d.planValue).main || acc.quotaText || "";
+      const fallback = tBackend(splitQuotaValue(d.planValue).main || acc.quotaText || "");
       const wideText = parts.length > 0 ? parts.join(" · ") : fallback;
       const narrowText = primaryPct !== null ? t(primaryKey, primaryPct) : fallback;
       return {
@@ -1741,7 +1785,7 @@ function buildSidebarQuotaSummary(
         wideText,
         narrowText,
         resetText,
-        title: [acc.quotaText || wideText, d.planSubtext].filter(Boolean).join(" · "),
+        title: [acc.quotaText ? tBackend(acc.quotaText) : wideText, d.planSubtext ? tBackend(d.planSubtext) : ""].filter(Boolean).join(" · "),
       };
     }
 
@@ -1758,7 +1802,11 @@ function buildSidebarQuotaSummary(
         narrowText: extraPct !== null ? t("额外 {0}%", extraPct) : t("用额外"),
         resetText: formatCompactSidebarReset(d.extraSubtext ?? d.planSubtext ?? null),
         title:
-          [d.extraLabel, d.extraValue, d.extraSubtext].filter(Boolean).join(" · ") || shortExtra,
+          [
+            d.extraLabel ? tBackend(d.extraLabel) : "",
+            d.extraValue ? tBackend(d.extraValue) : "",
+            d.extraSubtext ? tBackend(d.extraSubtext) : "",
+          ].filter(Boolean).join(" · ") || shortExtra,
       };
     }
 
@@ -1775,11 +1823,11 @@ function buildSidebarQuotaSummary(
         wideText,
         narrowText: `${usedPct}%`,
         resetText,
-        title: [acc.quotaText || wideText, d.planSubtext].filter(Boolean).join(" · "),
+        title: [acc.quotaText ? tBackend(acc.quotaText) : wideText, d.planSubtext ? tBackend(d.planSubtext) : ""].filter(Boolean).join(" · "),
       };
     }
 
-    const parsedMain = splitQuotaValue(d.planValue).main || acc.quotaText || "";
+    const parsedMain = tBackend(splitQuotaValue(d.planValue).main || acc.quotaText || "");
     const pct =
       typeof acc.quotaPercent === "number"
         ? Math.max(0, Math.min(100, acc.quotaPercent))
@@ -1790,7 +1838,7 @@ function buildSidebarQuotaSummary(
       wideText: parsedMain,
       narrowText: parsedMain,
       resetText,
-      title: [acc.quotaText || parsedMain, d.planSubtext].filter(Boolean).join(" · "),
+      title: [acc.quotaText ? tBackend(acc.quotaText) : parsedMain, d.planSubtext ? tBackend(d.planSubtext) : ""].filter(Boolean).join(" · "),
     };
   }
 
@@ -1800,7 +1848,7 @@ function buildSidebarQuotaSummary(
       : null;
   const usedBar = remPct !== null ? Math.max(0, Math.min(100, 100 - remPct)) : null;
   const text =
-    (acc.quotaText || "").trim() || (usedBar !== null ? t("已用 {0}%", usedBar) : "");
+    (acc.quotaText ? tBackend(acc.quotaText.trim()) : "") || (usedBar !== null ? t("已用 {0}%", usedBar) : "");
   if (!text) return null;
   return {
     tone,
@@ -1892,16 +1940,16 @@ function showQuotaHoverPopover(stripEl: HTMLElement, fromRerender = false): void
   const detailHtml = acc.quotaDetail
     ? `${renderQuotaDetailPanel(acc.quotaDetail, quotaState.status, quotaState.extraDepleted)}${
         acc.quotaDetail.extraSubtext
-          ? `<div class="wx-quota-popover-note">${escapeHtml(acc.quotaDetail.extraSubtext)}</div>`
+          ? `<div class="wx-quota-popover-note">${escapeHtml(tBackend(acc.quotaDetail.extraSubtext))}</div>`
           : ""
       }`
-    : `<div class="wx-quota-popover-fallback">${escapeHtml(acc.quotaText || "")}</div>`;
+    : `<div class="wx-quota-popover-fallback">${escapeHtml(tBackend(acc.quotaText || ""))}</div>`;
 
   const nextHtml = `
     <div class="wx-quota-popover-head">
       <div class="wx-quota-popover-title-wrap">
-        <span class="wx-quota-popover-title">${escapeHtml(acc.alias)}</span>
-        <span class="wx-quota-popover-sub">${escapeHtml(prov?.shortName ?? acc.providerId)}</span>
+        <span class="wx-quota-popover-title">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+        <span class="wx-quota-popover-sub">${escapeHtml(prov ? localizeProviderShortName(prov) : acc.providerId)}</span>
       </div>
       <span class="wx-quota-popover-badge ${badgeTone}"><i></i>${escapeHtml(badgeText)}</span>
     </div>
@@ -2093,7 +2141,7 @@ function renderDesktopQuickMenu(state: ManagerSnapshot): string {
           (p) => `
         <button class="wx-plus-item" data-desktop-quick-add="${escapeHtml(p.id)}" type="button">
           <span class="wx-plus-icon">${renderProviderLogo(p, "wx-plus-logo")}</span>
-          <span>${tHtml("新增 {0} 账号", escapeHtml(p.shortName))}</span>
+          <span>${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}</span>
         </button>
       `
         )
@@ -2148,7 +2196,7 @@ function buildChatPlatformFilterPills(state: ManagerSnapshot): ChatFilterPill[] 
     if (prov.isCustom && accs.length === 0) continue;
     pills.push({
       id: prov.id,
-      label: prov.shortName,
+      label: localizeProviderShortName(prov),
       hasUnread: accs.some((a) => getUnreadCount(unreadKeyForAccount(a.providerId, a.uuid)) > 0),
       hasAlert: accs.some((a) => {
         const p = resolveAccountPresence(state, a);
@@ -2308,7 +2356,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
     if (presence.state === "offline") {
-      preview = pageError || t("登录态失效，请重登");
+      preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastDirect) {
       preview = t("已限额{0}", presence.resetText ? ` · ${presence.resetText}` : "");
     } else if (lastDirect) {
@@ -2316,7 +2364,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
         ? `${lastDirect.role === "user" ? t("我: ") : ""}${lastDirect.content.trim()}`
         : t("[附件 {0}]", lastDirect.media?.length ?? 1);
     } else if (!sidebarQuota && acc.quotaText) {
-      preview = acc.quotaText;
+      preview = tBackend(acc.quotaText);
     } else if (sidebarQuota) {
       preview = lightweight ? t("点击开始对话") : t("点击打开会话");
     }
@@ -2342,13 +2390,16 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
-              <span class="wx-chat-name">${escapeHtml(acc.alias)}</span>
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(prov.shortName)}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
-              <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
+              <span class="wx-chat-sub-ops">
+                <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
+                <button class="wx-chat-del-btn ${presence.state === "offline" ? "always-show" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除该账号")}" type="button">${ICON_TRASH}</button>
+              </span>
             </div>
             ${renderSidebarQuotaStrip(acc, sidebarQuota)}
           </div>
@@ -2456,7 +2507,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
         <div class="wx-empty-col">
           <div class="wx-empty-text">${tHtml("当前分类下暂无匹配会话")}</div>
           <div class="wx-empty-actions">
-            ${filterProv && filterProv.enabled ? `<button class="wx-pill-btn primary" data-desktop-quick-add="${escapeHtml(filterProv.id)}" type="button">${tHtml("新增 {0} 账号", escapeHtml(filterProv.shortName))}</button>` : ""}
+            ${filterProv && filterProv.enabled ? `<button class="wx-pill-btn primary" data-desktop-quick-add="${escapeHtml(filterProv.id)}" type="button">${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(filterProv)))}</button>` : ""}
             <button class="wx-pill-btn ${filterProv && filterProv.enabled ? "" : "primary"}" data-chat-filter="all" type="button">${tHtml("查看全部会话")}</button>
           </div>
         </div>
@@ -2510,10 +2561,10 @@ function renderDesktopContactsTab(
           <div class="wx-group-head" data-toggle-desktop-group="${escapeHtml(groupKey)}">
             <span class="wx-chevron">${collapsed ? ICON_CHEVRON_RIGHT : ICON_CHEVRON_DOWN}</span>
             <span class="wx-group-logo-wrap">${renderProviderLogo(p, "wx-group-logo")}</span>
-            <span class="wx-group-title">${escapeHtml(p.name)}</span>
+            <span class="wx-group-title">${escapeHtml(localizeProviderName(p))}</span>
             <span class="wx-group-count">${filtered.length}</span>
-            ${p.isCustom ? `<button class="wx-group-add-btn danger" data-delete-custom-provider="${escapeHtml(p.id)}" title="${tHtml("删除自定义站点「{0}」", escapeHtml(p.name))}" type="button">${ICON_TRASH}</button>` : ""}
-            <button class="wx-group-add-btn" data-desktop-add-provider="${escapeHtml(p.id)}" title="${tHtml("新增 {0} 账号", escapeHtml(p.shortName))}" type="button">${ICON_PLUS}</button>
+            ${p.isCustom ? `<button class="wx-group-add-btn danger" data-delete-custom-provider="${escapeHtml(p.id)}" title="${tHtml("删除自定义站点「{0}」", escapeHtml(localizeProviderName(p)))}" type="button">${ICON_TRASH}</button>` : ""}
+            <button class="wx-group-add-btn" data-desktop-add-provider="${escapeHtml(p.id)}" title="${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}" type="button">${ICON_PLUS}</button>
           </div>
           ${
             collapsed
@@ -2521,7 +2572,7 @@ function renderDesktopContactsTab(
               : `<div class="wx-contact-items">
                   ${
                     filtered.length === 0
-                      ? `<div class="wx-contact-empty" data-desktop-add-provider="${escapeHtml(p.id)}">${tHtml("点击添加第一个 {0} 账号", escapeHtml(p.shortName))}</div>`
+                      ? `<div class="wx-contact-empty" data-desktop-add-provider="${escapeHtml(p.id)}">${tHtml("点击添加第一个 {0} 账号", escapeHtml(localizeProviderShortName(p)))}</div>`
                       : filtered
                           .map((acc) => {
                             const active = viewMode === "provider" && isSameKey(state.activeAccount, acc);
@@ -2541,11 +2592,11 @@ function renderDesktopContactsTab(
                                 : "";
                             const statusSub =
                               presence.state === "offline"
-                                ? pageError || t("需重登")
+                                ? (pageError ? tBackend(pageError) : t("需重登"))
                                 : !sidebarQuota
                                   ? presence.state === "limited"
                                     ? t("已限额{0}", presence.resetText ? ` · ${presence.resetText}` : "")
-                                    : acc.quotaText || ""
+                                    : acc.quotaText ? tBackend(acc.quotaText) : ""
                                   : "";
                             const subParts = [
                               statusSub,
@@ -2563,7 +2614,7 @@ function renderDesktopContactsTab(
                                 </div>
                                 <div class="wx-contact-meta">
                                   <div class="wx-contact-name-row">
-                                    <span class="wx-contact-name">${escapeHtml(acc.alias)}</span>
+                                    <span class="wx-contact-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
                                   </div>
                                   <div class="wx-contact-sub ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(subParts.join(" · ") || t("点击打开会话"))}</div>
                                   ${renderSidebarQuotaStrip(acc, sidebarQuota)}
@@ -2685,8 +2736,8 @@ function renderDesktopContactsTab(
   const alertCount = collectDashboardAlertItems(state).length;
   return `
     <div class="wx-contacts-toolbar">
-      <button id="smart-switch-btn" class="wx-tool-chip" title="${tHtml("智能切到 {0} 最高额度账号", escapeHtml(provider.shortName))}" type="button">${ICON_BOLT}<span>${tHtml("智能切号")}</span></button>
-      <button id="sort-quota-btn" class="wx-tool-chip" title="${tHtml("按剩余额度降序排列 {0}", escapeHtml(provider.shortName))}" type="button">${ICON_SORT}<span>${tHtml("额度排序")}</span></button>
+      <button id="smart-switch-btn" class="wx-tool-chip" title="${tHtml("智能切到 {0} 最高额度账号", escapeHtml(localizeProviderShortName(provider)))}" type="button">${ICON_BOLT}<span>${tHtml("智能切号")}</span></button>
+      <button id="sort-quota-btn" class="wx-tool-chip" title="${tHtml("按剩余额度降序排列 {0}", escapeHtml(localizeProviderShortName(provider)))}" type="button">${ICON_SORT}<span>${tHtml("额度排序")}</span></button>
       <button id="sync-all-btn" class="wx-tool-chip" title="${tHtml("刷新全平台可用额度")}" type="button">${ICON_REFRESH}<span>${tHtml("刷额度")}</span></button>
       <button id="open-dashboard-btn" class="wx-tool-chip ${alertCount > 0 ? "has-alert" : ""}" title="${tHtml("额度与登录态总览看板")}" type="button"><span>${tHtml("总览")}</span>${alertCount > 0 ? `<span class="wx-tool-alert-dot">${alertCount > 99 ? "99+" : alertCount}</span>` : ""}</button>
       <button class="wx-tool-chip" data-desktop-quick-action="custom-provider" title="${tHtml("添加自定义隔离网页站点")}" type="button">${ICON_PLUS}<span>${tHtml("自定义站点")}</span></button>
@@ -2985,8 +3036,8 @@ function renderDesktopDetailDrawer(
       <div class="wx-drawer-body">
         <div class="wx-drawer-card">
           <div class="wx-drawer-title-row">
-            <span class="wx-drawer-name" title="${escapeHtml(acc.alias)}">${escapeHtml(acc.alias)}</span>
-            <span class="wx-brand-tag">${escapeHtml(prov?.shortName ?? acc.providerId)}</span>
+            <span class="wx-drawer-name" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+            <span class="wx-brand-tag">${escapeHtml(prov ? localizeProviderShortName(prov) : acc.providerId)}</span>
           </div>
           <div class="wx-drawer-kv"><span>${tHtml("运行模式")}</span><strong>${acc.providerId === "cue" || acc.providerId === "xiaodou" || acc.providerId === "dot" ? t("⚡ 纯原生协议") : lightweight ? t("⚡ 轻量原生协议") : t("网页隔离模式")}</strong></div>
           <div class="wx-drawer-kv"><span>${tHtml("账号状态")}</span><strong class="${presence.state === "offline" || presence.state === "limited" ? "text-warn" : ""}" title="${escapeHtml(`${presence.label}${presence.resetText ? ` (${presence.resetText})` : ""}`)}">${escapeHtml(presence.label)}${presence.resetText ? ` (${escapeHtml(presence.resetText)})` : ""}</strong></div>
@@ -2999,7 +3050,7 @@ function renderDesktopDetailDrawer(
                <div class="wx-drawer-card">${renderQuotaDetailPanel(acc.quotaDetail, quotaState.status, quotaState.extraDepleted)}</div>`
             : acc.quotaText
               ? `<div class="wx-drawer-section-title">${tHtml("可用额度")}</div>
-                 <div class="wx-drawer-card"><div class="wx-drawer-kv"><span>${tHtml("状态")}</span><strong title="${escapeHtml(acc.quotaText)}">${escapeHtml(acc.quotaText)}</strong></div></div>`
+                 <div class="wx-drawer-card"><div class="wx-drawer-kv"><span>${tHtml("状态")}</span><strong title="${escapeHtml(tBackend(acc.quotaText))}">${escapeHtml(tBackend(acc.quotaText))}</strong></div></div>`
               : ""
         }
 
@@ -3111,19 +3162,24 @@ function renderDesktopStageArea(
           <div class="wx-stage-title-wrap" data-wx-drag="1">
             ${renderDesktopPaneToggleGroup()}
             <span class="wx-hdr-presence ${presence.state}" title="${escapeHtml(presence.label)}"></span>
-            <span class="wx-stage-title">${escapeHtml(activeAcc.alias)}</span>
-            <span class="wx-brand-tag">${escapeHtml(prov.shortName)}</span>
+            <span class="wx-stage-title">${escapeHtml(localizeAccountAlias(activeAcc.alias))}</span>
+            <span class="wx-brand-tag">${escapeHtml(localizeProviderShortName(prov))}</span>
             ${modeHtml}
             ${
               presence.state === "limited"
                 ? `<button class="wx-limit-switch-btn" data-smart-switch-provider="${escapeHtml(activeAcc.providerId)}" type="button" title="${tHtml("当前账号已达限额，点击智能切到有余量的账号")}">${tHtml("已限额{0} · 智能切号", presence.resetText ? ` · ${escapeHtml(presence.resetText)}` : "")}</button>`
                 : activeAcc.quotaText
-                  ? `<span class="wx-stage-quota-pill ${quotaState.status}">${escapeHtml(activeAcc.quotaText)}</span>`
+                  ? `<span class="wx-stage-quota-pill ${quotaState.status}">${escapeHtml(tBackend(activeAcc.quotaText))}</span>`
                   : ""
             }
             ${routeLabel ? `<span class="wx-stage-route-pill">${escapeHtml(routeLabel)}</span>` : ""}
           </div>
           <div class="wx-stage-actions">
+            ${
+              presence.state === "offline"
+                ? `<button class="wx-hdr-btn icon-only danger" data-provider-id="${escapeHtml(activeAcc.providerId)}" data-remove-uuid="${escapeHtml(activeAcc.uuid)}" type="button" title="${tHtml("移除该账号")}">${ICON_TRASH}</button>`
+                : ""
+            }
             <button class="wx-hdr-btn icon-only" data-provider-id="${escapeHtml(activeAcc.providerId)}" data-reload-uuid="${escapeHtml(activeAcc.uuid)}" type="button" title="${tHtml("刷新网页")}">${ICON_REFRESH}</button>
             <button id="desktop-drawer-toggle-btn" class="wx-hdr-btn icon-only ${drawerOpen ? "active" : ""}" type="button" title="${drawerOpen ? t("收起详情面板") : t("展开详情面板")}">${ICON_MORE_DOTS}</button>
             ${winControls}
@@ -3593,9 +3649,10 @@ function formatShortResetText(raw: string | null): string {
   const m = clean.match(/^(?:每周限额将在|周限额重置时间[:：]?|将在)\s*(.+?)\s*$/);
   if (m && m[1]) {
     const inner = m[1].trim();
-    return inner.endsWith("重置") ? inner : t("{0}重置", inner);
+    const zhReset = inner.endsWith("重置") ? inner : t("{0}重置", inner);
+    return tBackend(zhReset);
   }
-  return clean;
+  return tBackend(clean);
 }
 
 function formatShortExtraText(
@@ -3622,14 +3679,15 @@ function formatShortExtraText(
   const pctPart =
     typeof detail.extraUsedPercent === "number"
       ? `${detail.extraUsedPercent}%`
-      : parsed.main.replace(/^已使用\s*/, "").trim();
-  const notePart = parsed.note
+      : tBackend(parsed.main.replace(/^已使用\s*/, "").trim());
+  const rawNote = parsed.note
     ? parsed.note
-        .replace(/^剩余\s*/, "余 ")
         .replace(/个?口令$/, "")
         .replace(/\s*tokens?$/i, "")
         .trim()
     : "";
+  const remMatch = rawNote.match(/^剩余\s*(.+)$/);
+  const notePart = remMatch ? t("余 {0}", remMatch[1].trim()) : tBackend(rawNote);
   if (pctPart && notePart) {
     return `${prefix} ${pctPart} · ${notePart}`;
   }
@@ -3639,7 +3697,7 @@ function formatShortExtraText(
   if (pctPart) {
     return `${prefix} ${pctPart}`;
   }
-  return detail.extraLabel ?? t("额外额度");
+  return detail.extraLabel ? tBackend(detail.extraLabel) : t("额外额度");
 }
 
 type CookieExpiryTone = "normal" | "warn" | "critical" | "expired" | "session";
@@ -3729,7 +3787,7 @@ function renderQuotaDetailPanel(
   const shortVal =
     typeof detail.planUsedPercent === "number"
       ? `${detail.planUsedPercent}%`
-      : splitQuotaValue(detail.planValue).main;
+      : tBackend(splitQuotaValue(detail.planValue).main);
   const clamped =
     typeof detail.planUsedPercent === "number"
       ? Math.max(0, Math.min(100, detail.planUsedPercent))
@@ -3739,13 +3797,13 @@ function renderQuotaDetailPanel(
       ? `<div class="quota-bar-track ${status}"><div class="quota-bar-fill ${status} ${clamped > 0 ? "has-fill" : ""}" style="width:${clamped}%"></div></div>`
       : `<div class="quota-compact-spacer"></div>`;
 
-  const rawReset = detail.planSubtext ?? "";
-  const shortReset = formatShortResetText(rawReset);
+  const rawReset = tBackend(detail.planSubtext ?? "");
+  const shortReset = formatShortResetText(detail.planSubtext ?? null);
   const shortExtra = formatShortExtraText(detail, extraDepleted);
   const fullExtraTitle = [
-    detail.extraLabel,
-    detail.extraValue,
-    detail.extraSubtext,
+    detail.extraLabel ? tBackend(detail.extraLabel) : "",
+    detail.extraValue ? tBackend(detail.extraValue) : "",
+    detail.extraSubtext ? tBackend(detail.extraSubtext) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -3762,7 +3820,7 @@ function renderQuotaDetailPanel(
 
   return `
     <div class="quota-compact-main">
-      <span class="quota-plan-label ${status}">${escapeHtml(detail.planLabel)}</span>
+      <span class="quota-plan-label ${status}">${escapeHtml(tBackend(detail.planLabel))}</span>
       ${barHtml}
       <span class="quota-val ${status}">${escapeHtml(shortVal)}</span>
     </div>
@@ -4225,7 +4283,7 @@ function renderUpdateModal(): string {
     bodyHtml += `
       <div class="update-progress-wrap">
         <div class="update-progress-meta">
-          <span id="update-progress-text">${escapeHtml(prog.message)}</span>
+          <span id="update-progress-text">${escapeHtml(tBackend(prog.message))}</span>
           <span id="update-progress-pct" class="update-progress-pct">${escapeHtml(formatProgressSummary(prog))}</span>
         </div>
         <div class="update-progress-track">
@@ -4236,10 +4294,10 @@ function renderUpdateModal(): string {
   }
 
   if (updateState.outcomeMessage) {
-    bodyHtml += `<div class="update-outcome-box">${escapeHtml(updateState.outcomeMessage)}</div>`;
+    bodyHtml += `<div class="update-outcome-box">${escapeHtml(tBackend(updateState.outcomeMessage))}</div>`;
   }
   if (updateState.error) {
-    bodyHtml += `<div class="update-error-box">${escapeHtml(updateState.error)}</div>`;
+    bodyHtml += `<div class="update-error-box">${escapeHtml(tBackend(updateState.error))}</div>`;
   }
 
   const canInstall = hasUpdate && Boolean(res?.downloadUrl);
@@ -4368,6 +4426,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         modal.webdavPushBusy ||
         modal.webdavPullBusy ||
         modal.webdavAutoSaving ||
+        modal.cloudConfigQrBusy ||
+        modal.cloudConfigImportBusy ||
         modal.fileExportBusy ||
         modal.fileImportBusy
     );
@@ -4400,13 +4460,13 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   .map((acc) => {
                     const key = `${acc.providerId}:${acc.uuid}`;
                     const checked = selectedKeySet.has(key.toLowerCase());
-                    const providerLabel = acc.providerId === "muse" ? "Muse" : acc.providerId === "hark" ? "Hark" : acc.providerId === "cue" ? "Cue" : acc.providerId === "xiaodou" ? "小豆" : acc.providerId === "dot" ? "Dot" : acc.providerId;
+                    const providerLabel = acc.providerId === "muse" ? "Muse" : acc.providerId === "hark" ? "Hark" : acc.providerId === "cue" ? "Cue" : acc.providerId === "xiaodou" ? t("小豆") : acc.providerId === "dot" ? "Dot" : acc.providerId;
                     const authLabel = acc.authState === "authenticated" ? t("已登录") : t("未登录");
                     return `
                       <label class="sync-account-pick-item">
                         <input class="sync-account-pick-cb" type="checkbox" data-account-key="${escapeHtml(key)}" ${checked ? "checked" : ""} ${busyAny ? "disabled" : ""} />
                         <span class="sync-account-pick-tag">${escapeHtml(providerLabel)}</span>
-                        <span class="sync-account-pick-name">${escapeHtml(acc.alias)}</span>
+                        <span class="sync-account-pick-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
                         <span class="sync-account-pick-auth ${acc.authState === "authenticated" ? "ok" : ""}">${authLabel}</span>
                       </label>
                     `;
@@ -4486,38 +4546,91 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         : modal.tab === "webdav"
           ? `
           <div class="sync-section">
-            <div class="sync-section-title">${tHtml("WebDAV 服务器配置")}</div>
-            <div class="modal-hint">${tHtml("支持坚果云、Nextcloud、AList / OpenList、NAS 等标准 WebDAV（公网需使用 HTTPS，局域网可用 HTTP）。连接或同步成功后会自动记住地址与凭据。")}</div>
-            <input id="sync-webdav-url" class="modal-input" maxlength="512" placeholder="${tHtml("WebDAV 地址（如 https://dav.jianguoyun.com/dav/diehao/）")}" value="${escapeHtml(modal.webdavUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-            <div class="sync-inline-row">
-              <input id="sync-webdav-user" class="modal-input" maxlength="128" placeholder="${tHtml("用户名 / 邮箱")}" value="${escapeHtml(modal.webdavUserDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-              <input id="sync-webdav-pass" class="modal-input" type="password" maxlength="256" placeholder="${tHtml("应用密码")}" value="${escapeHtml(modal.webdavPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
+            <div class="sync-section-title">${tHtml("多后端零信任云端配置")}</div>
+            <div class="modal-hint">${tHtml("全部密文均在本机先做 AES-256-GCM 端到端加密后上传；官方不托管任何密钥或服务器，仅同步到你自己的私有存储。")}</div>
+            <div class="cloud-provider-tabs">
+              <button class="cloud-provider-tab ${modal.cloudProvider === "webdav" ? "active" : ""}" data-cloud-provider="webdav" type="button" ${busyAny ? "disabled" : ""}>WebDAV</button>
+              <button class="cloud-provider-tab ${modal.cloudProvider === "github_gist" ? "active" : ""}" data-cloud-provider="github_gist" type="button" ${busyAny ? "disabled" : ""}>GitHub Gist</button>
+              <button class="cloud-provider-tab ${modal.cloudProvider === "cloudflare" ? "active" : ""}" data-cloud-provider="cloudflare" type="button" ${busyAny ? "disabled" : ""}>Cloudflare</button>
+              <button class="cloud-provider-tab ${modal.cloudProvider === "http" ? "active" : ""}" data-cloud-provider="http" type="button" ${busyAny ? "disabled" : ""}>${tHtml("自定义 HTTP")}</button>
             </div>
-            <div class="sync-inline-row">
-              <input id="sync-webdav-filename" class="modal-input" maxlength="128" placeholder="${tHtml("同步文件名（默认 maam-sync.maam）")}" value="${escapeHtml(modal.webdavFilenameDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
-              <button id="sync-webdav-test-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavTestBusy ? t("测试中...") : t("测试连接")}</button>
-            </div>
-            ${modal.webdavHint ? `<div class="modal-hint">${escapeHtml(modal.webdavHint)}</div>` : ""}
+            ${
+              modal.cloudProvider === "webdav"
+                ? `
+              <div class="modal-hint">${tHtml("支持坚果云、Nextcloud、AList / OpenList、NAS 等标准 WebDAV（公网需使用 HTTPS，局域网可用 HTTP）。连接或同步成功后会自动记住地址与凭据。")}</div>
+              <input id="sync-webdav-url" class="modal-input" maxlength="512" placeholder="${tHtml("WebDAV 地址（如 https://dav.jianguoyun.com/dav/diehao/）")}" value="${escapeHtml(modal.webdavUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+              <div class="sync-inline-row">
+                <input id="sync-webdav-user" class="modal-input" maxlength="128" placeholder="${tHtml("用户名 / 邮箱")}" value="${escapeHtml(modal.webdavUserDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+                <input id="sync-webdav-pass" class="modal-input" type="password" maxlength="256" placeholder="${tHtml("应用密码")}" value="${escapeHtml(modal.webdavPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
+              </div>
+              <div class="sync-inline-row">
+                <input id="sync-webdav-filename" class="modal-input" maxlength="128" placeholder="${tHtml("同步文件名（默认 maam-sync.maam）")}" value="${escapeHtml(modal.webdavFilenameDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+                <button id="sync-webdav-test-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavTestBusy ? t("测试中...") : t("测试连接")}</button>
+              </div>
+            `
+                : modal.cloudProvider === "github_gist"
+                  ? `
+              <div class="modal-hint">${tHtml("GitHub 私有 Gist（免搭建，自动同步到本人私有 Gist）")}</div>
+              <input id="sync-cloud-token" class="modal-input" type="password" maxlength="256" placeholder="${tHtml("GitHub Token（需勾选 gist 权限的 PAT）")}" value="${escapeHtml(modal.cloudAuthTokenDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+              <input id="sync-cloud-gist-id" class="modal-input" maxlength="128" placeholder="${tHtml("Gist ID（可留空，首次上传自动创建私有 Gist）")}" value="${escapeHtml(modal.cloudGistIdDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+              <div class="sync-inline-row">
+                <input id="sync-webdav-filename" class="modal-input" maxlength="128" placeholder="${tHtml("同步文件名（默认 maam-sync.maam）")}" value="${escapeHtml(modal.webdavFilenameDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+                <button id="sync-webdav-test-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavTestBusy ? t("测试中...") : t("测试连接")}</button>
+              </div>
+            `
+                  : modal.cloudProvider === "cloudflare"
+                    ? `
+              <div class="modal-hint">${tHtml("支持复用本项目的 relay-worker 部署到自己的 Cloudflare 账号；首次上传自动绑定当前访问口令。")}</div>
+              <input id="sync-webdav-url" class="modal-input" maxlength="512" placeholder="${tHtml("自建 Cloudflare Worker 地址（如 https://my-sync.workers.dev）")}" value="${escapeHtml(modal.webdavUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+              <div class="sync-inline-row">
+                <input id="sync-cloud-slot" class="modal-input" maxlength="64" placeholder="${tHtml("槽位名（默认 default，仅限字母数字/-/_）")}" value="${escapeHtml(modal.cloudSlotIdDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+                <input id="sync-cloud-token" class="modal-input" type="password" maxlength="256" placeholder="${tHtml("访问口令（X-Sync-Token，至少 8 位）")}" value="${escapeHtml(modal.cloudAuthTokenDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
+              </div>
+              <div class="sync-ops-row">
+                <button id="sync-webdav-test-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavTestBusy ? t("测试中...") : t("测试连接")}</button>
+              </div>
+            `
+                    : `
+              <div class="modal-hint">${tHtml("支持任何支持 GET / PUT 的存储端点（如 S3/R2 预签名 URL、私人网盘或自建文件接口，公网需 HTTPS）。")}</div>
+              <input id="sync-webdav-url" class="modal-input" maxlength="1024" placeholder="${tHtml("完整同步端点 URL（https://...）")}" value="${escapeHtml(modal.webdavUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+              <div class="sync-inline-row">
+                <input id="sync-cloud-header" class="modal-input" maxlength="64" placeholder="${tHtml("认证头名称（默认 Authorization，如 X-Api-Key）")}" value="${escapeHtml(modal.cloudAuthHeaderDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+                <input id="sync-cloud-token" class="modal-input" type="password" maxlength="512" placeholder="${tHtml("认证令牌 / Header 值（自动补充 Bearer）")}" value="${escapeHtml(modal.cloudAuthTokenDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
+              </div>
+              <div class="sync-ops-row">
+                <button id="sync-webdav-test-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavTestBusy ? t("测试中...") : t("测试连接")}</button>
+              </div>
+            `
+            }
+            ${modal.webdavHint ? `<div class="modal-hint">${escapeHtml(tBackend(modal.webdavHint))}</div>` : ""}
           </div>
           <div class="sync-section">
             <div class="sync-section-title">${tHtml("端到端加密上传与增量拉取")}</div>
-            <div class="sync-privacy-note">${tHtml("所有账号、时区、群聊与 Cookie（代理配置按上方开关决定）均在本地使用 AES-256-GCM 加密后上传，WebDAV 网盘仅保存密文（自动同步口令仅安全保存于本机，不上传服务端）；拉取采用增量合并，不删除本机已有账号。")}</div>
+            <div class="sync-privacy-note">${tHtml("所有账号、时区、群聊与 Cookie（代理配置按上方开关决定）均在本地使用 AES-256-GCM 加密后上传，云端仅保存密文（加密口令仅保存在本机，不上传服务端）；按单账号登录更新时间合并，不误覆盖最新登录态。")}</div>
             <input id="sync-webdav-sync-pass" class="modal-input" type="password" maxlength="128" placeholder="${tHtml("设置/输入端到端加密口令（至少 4 位，两端需一致）")}" value="${escapeHtml(modal.webdavSyncPassDraft)}" autocomplete="off" ${busyAny ? "disabled" : ""} />
             <div class="sync-ops-row">
-              <button id="sync-webdav-push-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPushBusy ? t("加密上传中...") : t("加密上传到 WebDAV")}</button>
-              <button id="sync-webdav-pull-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPullBusy ? t("拉取解密中...") : t("从 WebDAV 拉取并合并")}</button>
+              <button id="sync-webdav-push-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPushBusy ? t("加密上传中...") : t("加密上传到云端")}</button>
+              <button id="sync-webdav-pull-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.webdavPullBusy ? t("拉取解密中...") : t("从云端拉取并合并")}</button>
             </div>
           </div>
           <div class="sync-section webdav-auto-box">
             <div class="sync-section-title">${tHtml("无感自动同步")}</div>
-            <div class="modal-hint">${tHtml("启用后启动时自动拉取最新云端变更，账号/聊天/代理变动后后台静默加密推送（推送前先拉取合并远端更新防覆盖）。")}</div>
+            <div class="modal-hint">${tHtml("启用后，任意设备登录或导入 Cookie 将即时加密推送；切回前台或遇到失效账号时自动拉取云端最新登录态实现全端免重登。")}</div>
             <label class="sync-relay-toggle">
               <input id="sync-webdav-auto-enabled" type="checkbox" ${modal.webdavAutoEnabled ? "checked" : ""} ${busyAny ? "disabled" : ""} />
               <span>${tHtml("开启后台定时自动推送变更")}</span>
             </label>
             <label class="sync-relay-toggle">
               <input id="sync-webdav-auto-pull" type="checkbox" ${modal.webdavAutoPullStartup ? "checked" : ""} ${busyAny ? "disabled" : ""} />
-              <span>${tHtml("应用启动时自动从 WebDAV 拉取并合并")}</span>
+              <span>${tHtml("应用启动时自动从云端拉取并合并")}</span>
+            </label>
+            <label class="sync-relay-toggle">
+              <input id="sync-cloud-auto-push-auth" type="checkbox" ${modal.cloudAutoPushOnAuth ? "checked" : ""} ${busyAny ? "disabled" : ""} />
+              <span>${tHtml("账号登录 / 导入 Cookie 后即时自动推送最新登录态")}</span>
+            </label>
+            <label class="sync-relay-toggle">
+              <input id="sync-cloud-auto-pull-resume" type="checkbox" ${modal.cloudAutoPullOnResume ? "checked" : ""} ${busyAny ? "disabled" : ""} />
+              <span>${tHtml("切回前台或切到失效账号时自动拉取云端最新登录态恢复")}</span>
             </label>
             <label class="sync-relay-toggle">
               <input id="sync-webdav-auto-proxy" type="checkbox" ${modal.webdavAutoIncludeProxy ? "checked" : ""} ${busyAny ? "disabled" : ""} />
@@ -4540,9 +4653,37 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </div>
             ${
               state.settings.webdav?.lastSyncStatus
-                ? `<div class="modal-hint">${tHtml("最近同步：{0}{1}", escapeHtml(state.settings.webdav.lastSyncStatus), state.settings.webdav.lastSyncAtMs ? ` (${escapeHtml(formatLocalDateTime(state.settings.webdav.lastSyncAtMs))})` : "")}</div>`
+                ? `<div class="modal-hint">${tHtml("最近同步：{0}{1}", escapeHtml(tBackend(state.settings.webdav.lastSyncStatus)), state.settings.webdav.lastSyncAtMs ? ` (${escapeHtml(formatLocalDateTime(state.settings.webdav.lastSyncAtMs))})` : "")}</div>`
                 : ""
             }
+          </div>
+          <div class="sync-section cloud-cfg-box">
+            <div class="sync-section-title">${tHtml("跨设备一键绑定云配置（扫码 / 粘贴配置串）")}</div>
+            <div class="modal-hint">${tHtml("配置码包含当前后端凭据与端到端加密口令，仅限本人设备间扫码绑定。")}</div>
+            <div class="sync-ops-row">
+              <button id="sync-cloud-cfg-gen-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${modal.cloudConfigQrBusy ? t("生成中...") : t("生成配置二维码")}</button>
+              ${
+                isMobilePlatform(state.platform)
+                  ? `<button id="sync-cloud-cfg-scan-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.cloudConfigImportBusy ? t("识别中...") : t("扫码导入云配置")}</button>`
+                  : ""
+              }
+            </div>
+            ${
+              modal.cloudConfigQr
+                ? `
+              <div class="sync-qr-wrap">
+                <div class="sync-qr-box">${modal.cloudConfigQr.qrSvg}</div>
+                <div class="sync-ops-row">
+                  <button id="sync-cloud-cfg-copy-btn" class="mini-btn" type="button">${tHtml("复制配置串")}</button>
+                </div>
+              </div>
+            `
+                : ""
+            }
+            <div class="sync-inline-row">
+              <input id="sync-cloud-cfg-input" class="modal-input" maxlength="8192" placeholder="${tHtml("粘贴另一台设备生成的 maam-cloud-cfg://... 配置串")}" value="${escapeHtml(modal.cloudConfigImportDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+              <button id="sync-cloud-cfg-import-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.cloudConfigImportBusy ? t("导入中...") : t("导入并拉取同步")}</button>
+            </div>
           </div>
         `
           : `
@@ -4583,7 +4724,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="modal-title">${tHtml("多端加密同步")}</div>
           <div class="sync-tabs">
             <button id="sync-tab-lan" class="sync-tab-btn ${modal.tab === "lan" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>${tHtml("扫码 / 局域网")}</button>
-            <button id="sync-tab-webdav" class="sync-tab-btn ${modal.tab === "webdav" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>${tHtml("WebDAV 云同步")}</button>
+            <button id="sync-tab-webdav" class="sync-tab-btn ${modal.tab === "webdav" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>${tHtml("云端自动同步")}</button>
             <button id="sync-tab-file" class="sync-tab-btn ${modal.tab === "file" ? "active" : ""}" type="button" ${busyAny ? "disabled" : ""}>${tHtml("加密备份文件")}</button>
           </div>
           <label class="sync-relay-toggle">
@@ -4597,8 +4738,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               ? `<div class="sync-summary-box">${tHtml("同步成功：新增 {0} 个账号，更新 {1} 个账号，写入 {2} 个登录态{3}{4}", summary.addedAccounts, summary.updatedAccounts, summary.importedCookieAccounts, summary.mergedGroups > 0 ? t("，合并 {0} 个群聊", summary.mergedGroups) : "", summary.skippedCookieAccounts > 0 ? t("（{0} 个 Cookie 写入跳过）", summary.skippedCookieAccounts) : "")}</div>`
               : ""
           }
-          ${modal.copyHint ? `<div class="modal-hint">${escapeHtml(modal.copyHint)}</div>` : ""}
-          ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(modal.error)}</div>` : ""}
+          ${modal.copyHint ? `<div class="modal-hint">${escapeHtml(tBackend(modal.copyHint))}</div>` : ""}
+          ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button" ${busyAny ? "disabled" : ""}>${tHtml("关闭")}</button>
           </div>
@@ -4772,7 +4913,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 )
                 .join("")}
             </div>
-            ${state.globalShortcutError && !modal.error ? `<div class="modal-hint error-hint">${escapeHtml(state.globalShortcutError)}</div>` : `<div class="modal-hint">${tHtml("在任意应用中按下快捷键即可显示或隐藏主窗口；托盘菜单可完全退出。")}</div>`}
+            ${state.globalShortcutError && !modal.error ? `<div class="modal-hint error-hint">${escapeHtml(tBackend(state.globalShortcutError))}</div>` : `<div class="modal-hint">${tHtml("在任意应用中按下快捷键即可显示或隐藏主窗口；托盘菜单可完全退出。")}</div>`}
           </div>
           ` : ""}
           ${supportsProxy ? `
@@ -4796,7 +4937,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </div>
           </div>
           ` : ""}
-          ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(modal.error)}</div>` : ""}
+          ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
             <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : t("保存")}</button>
@@ -4815,7 +4956,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       ? (state.providers.find((p) => p.id === targetProviderId) ?? provider)
       : provider;
     const title = creating
-      ? t("新增 {0} 账号", escapeHtml(targetProvider.shortName))
+      ? t("新增 {0} 账号", escapeHtml(localizeProviderShortName(targetProvider)))
       : t("账号设置");
     const aliasPlaceholder = creating
       ? t("备注名称（留空则自动获取登录邮箱）")
@@ -4949,9 +5090,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               </div>
             `}
           </div>
-          ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(modal.error)}</div>` : ""}
+          ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
           <div class="modal-footer">
-            ${!creating ? `<button id="modal-clear-data-btn" class="btn danger-outline left-action" type="button" ${saving ? "disabled" : ""}>${modal.confirmClear ? t("确认清空？") : t("清空登录缓存")}</button>` : ""}
+            ${!creating && currentAcc ? `<div class="modal-footer-left"><button id="modal-clear-data-btn" class="btn danger-outline" type="button" ${saving ? "disabled" : ""}>${modal.confirmClear ? t("确认清空？") : t("清空登录缓存")}</button><button class="btn danger-outline" data-provider-id="${escapeHtml(currentAcc.providerId)}" data-remove-uuid="${escapeHtml(currentAcc.uuid)}" type="button" ${saving ? "disabled" : ""}>${tHtml("移除账号")}</button></div>` : ""}
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
             <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? (creating ? t("创建中...") : t("保存中...")) : (creating ? t("创建并打开") : t("保存"))}</button>
           </div>
@@ -4983,7 +5124,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         if (accs.length === 0) return "";
         return `
           <div class="group-picker-section">
-            <div class="group-picker-provider">${renderProviderLogo(p, "group-picker-plogo")}<span>${escapeHtml(p.shortName)}</span></div>
+            <div class="group-picker-provider">${renderProviderLogo(p, "group-picker-plogo")}<span>${escapeHtml(localizeProviderShortName(p))}</span></div>
             <div class="group-member-list">
               ${accs
                 .map((acc) => {
@@ -5003,7 +5144,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <span class="group-check-box">${checked ? "✓" : ""}</span>
                       ${renderMemberAvatarNode(state, acc, acc.alias, "mini")}
                       <span class="group-option-meta">
-                        <span class="group-option-name">${escapeHtml(acc.alias)}</span>
+                        <span class="group-option-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
                         ${cookieHint ? `<span class="group-option-sub">${escapeHtml(cookieHint.shortText)}</span>` : ""}
                       </span>
                     </button>
@@ -5085,7 +5226,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             ${pickerContent || `<div class="group-picker-empty">${tHtml("当前没有可用成员，可登录网页或点击右上角添加 API / CLI")}</div>`}
           </div>
           <div id="modal-group-hint" class="modal-hint">${escapeHtml(hintText)}</div>
-          ${gModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(gModal.error)}</div>` : ""}
+          ${gModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(gModal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
             <button id="modal-confirm-btn" class="btn primary" type="button" ${saving || gModal.selectedMembers.length === 0 ? "disabled" : ""}>${saving ? (editing ? t("保存中...") : t("创建中...")) : (editing ? t("保存") : t("创建群聊"))}</button>
@@ -5279,7 +5420,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <button class="knowledge-tab ${kModal.tab === "adapters" ? "active" : ""}" data-knowledge-tab="adapters" type="button" ${saving ? "disabled" : ""}>${tHtml("站点规则{0}", kModal.adaptersSnap?.hasOverrides ? " *" : "")}</button>
           </div>
           ${tabBody}
-          ${kModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(kModal.error)}</div>` : ""}
+          ${kModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(kModal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
             <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${confirmLabel}</button>
@@ -5362,7 +5503,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <button id="ext-agent-save-btn" class="mini-btn primary-text" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : eModal.editingId ? t("更新成员") : t("+ 保存成员")}</button>
             </div>
           </div>
-          ${eModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(eModal.error)}</div>` : ""}
+          ${eModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(eModal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("完成")}</button>
           </div>
@@ -5393,7 +5534,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const busyPool = saving || testing || subFetching;
     const editing = Boolean(ppModal.poolId);
     const poolAccounts = state.accounts;
-    const providerMap = new Map(state.providers.map((p) => [p.id, p.shortName]));
+    const providerMap = new Map(state.providers.map((p) => [p.id, localizeProviderShortName(p)]));
     const isDesktop = !isMobilePlatform(platform);
     const activeTab: "sub" | "manual" = isDesktop ? ppModal.sourceTab : "manual";
     const testTargetProviderId = resolveProxyPoolTestProviderId(
@@ -5513,8 +5654,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                     <input id="relay-bypass-tun-checkbox" type="checkbox" ${ppModal.relayBypassTunDraft ? "checked" : ""} ${relayBusy ? "disabled" : ""} />
                     <span>${tHtml("绕过系统 TUN 直连节点（避免与小火箭/Clash 双层代理）")}</span>
                   </label>
-                  ${ppModal.relayError ? `<div class="update-error-box" role="alert">${escapeHtml(ppModal.relayError)}</div>` : ""}
-                  ${ppModal.relaySavedMsg ? `<div class="relay-proxy-status">${escapeHtml(ppModal.relaySavedMsg)}</div>` : ""}
+                  ${ppModal.relayError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(ppModal.relayError))}</div>` : ""}
+                  ${ppModal.relaySavedMsg ? `<div class="relay-proxy-status">${escapeHtml(tBackend(ppModal.relaySavedMsg))}</div>` : ""}
                 </div>
               `
               : ""
@@ -5555,7 +5696,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       </div>
                       ${
                         ppModal.subError
-                          ? `<div class="update-error-box pool-sub-error" role="alert">${escapeHtml(ppModal.subError)}</div>`
+                          ? `<div class="update-error-box pool-sub-error" role="alert">${escapeHtml(tBackend(ppModal.subError))}</div>`
                           : ""
                       }
                       ${
@@ -5659,7 +5800,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                             <label class="pool-account-item ${checked ? "checked" : ""}">
                               <input type="checkbox" data-pool-account-provider="${escapeHtml(acc.providerId)}" data-pool-account-uuid="${escapeHtml(acc.uuid)}" ${checked ? "checked" : ""} ${saving ? "disabled" : ""} />
                               <span class="pool-acc-tag">${escapeHtml(pShort)}</span>
-                              <span class="pool-acc-name">${escapeHtml(acc.alias)}</span>
+                              <span class="pool-acc-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
                               ${badge}
                             </label>
                           `;
@@ -5677,7 +5818,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               )}</div>
             </div>
           </div>
-          ${ppModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(ppModal.error)}</div>` : ""}
+          ${ppModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(ppModal.error))}</div>` : ""}
           <div class="modal-footer">
             ${editing ? `<button id="pool-delete-btn" class="btn danger-outline left-action" type="button" ${saving ? "disabled" : ""}>${tHtml("删除此池")}</button>` : ""}
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
@@ -5736,7 +5877,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 </div>`
               : `<div class="modal-hint">${tHtml("暂未添加自定义站点")}</div>`
           }
-          ${cpModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(cpModal.error)}</div>` : ""}
+          ${cpModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(cpModal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("完成")}</button>
           </div>
@@ -5792,7 +5933,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <button id="tpl-save-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : tModal.editingId ? t("保存修改") : t("+ 新增模板")}</button>
             </div>
           </div>
-          ${tModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tModal.error)}</div>` : ""}
+          ${tModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(tModal.error))}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("完成")}</button>
           </div>
@@ -5884,15 +6025,16 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <div class="dash-alert-item">
                         <div class="dash-alert-info">
                           <span class="wx-brand-tag">${escapeHtml(al.providerName)}</span>
-                          <span class="dash-alert-alias">${escapeHtml(al.acc.alias)}</span>
+                          <span class="dash-alert-alias">${escapeHtml(localizeAccountAlias(al.acc.alias))}</span>
                           <span class="dash-alert-msg">${escapeHtml(al.issueText)}</span>
                         </div>
                         <div class="dash-alert-ops">
                           ${
                             al.replacement
-                              ? `<button class="btn mini-test-btn primary" data-dash-switch-provider="${escapeHtml(al.replacement.providerId)}" data-dash-switch-uuid="${escapeHtml(al.replacement.uuid)}" type="button">${tHtml("一键切至「{0}」", escapeHtml(al.replacement.alias))}</button>`
+                              ? `<button class="btn mini-test-btn primary" data-dash-switch-provider="${escapeHtml(al.replacement.providerId)}" data-dash-switch-uuid="${escapeHtml(al.replacement.uuid)}" type="button">${tHtml("一键切至「{0}」", escapeHtml(localizeAccountAlias(al.replacement.alias)))}</button>`
                               : `<button class="btn mini-test-btn" data-dash-switch-provider="${escapeHtml(al.acc.providerId)}" data-dash-switch-uuid="${escapeHtml(al.acc.uuid)}" type="button">${tHtml("去处理")}</button>`
                           }
+                          <button class="btn mini-test-btn danger-outline" data-provider-id="${escapeHtml(al.acc.providerId)}" data-remove-uuid="${escapeHtml(al.acc.uuid)}" type="button">${tHtml("移除")}</button>
                         </div>
                       </div>
                     `
@@ -5914,7 +6056,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               ${enabledProvs
                 .map(
                   (p) =>
-                    `<button class="wx-tool-chip ${dModal.providerFilter === p.id ? "active" : ""}" data-dash-provider="${escapeHtml(p.id)}" type="button">${escapeHtml(p.shortName)}</button>`
+                    `<button class="wx-tool-chip ${dModal.providerFilter === p.id ? "active" : ""}" data-dash-provider="${escapeHtml(p.id)}" type="button">${escapeHtml(localizeProviderShortName(p))}</button>`
                 )
                 .join("")}
             </div>
@@ -5958,17 +6100,22 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                             <tr>
                               <td>
                                 <div class="dash-acc-cell">
-                                  <span class="wx-brand-tag">${escapeHtml(prov?.shortName ?? acc.providerId)}</span>
-                                  <span>${escapeHtml(acc.alias)}</span>
+                                  <span class="wx-brand-tag">${escapeHtml(prov ? localizeProviderShortName(prov) : acc.providerId)}</span>
+                                  <span>${escapeHtml(localizeAccountAlias(acc.alias))}</span>
                                 </div>
                               </td>
                               <td><span class="dash-status-pill ${statusCls}">${escapeHtml(statusTxt)}</span></td>
                               <td>
-                                <div>${escapeHtml(acc.quotaText || (pres.state === "limited" ? t("已耗尽") : "—"))}</div>
+                                <div>${escapeHtml(acc.quotaText ? tBackend(acc.quotaText) : pres.state === "limited" ? t("已耗尽") : "—")}</div>
                                 ${pres.resetText ? `<div class="dash-sub-note">${tHtml("重置: {0}", escapeHtml(pres.resetText))}</div>` : ""}
                               </td>
                               <td><span class="dash-cookie-pill ${ck?.tone ?? "normal"}">${escapeHtml(ck?.shortText ?? (acc.authState === "logged_out" ? t("未登录") : t("有效/未知")))}</span></td>
-                              <td><button class="mini-btn" data-dash-switch-provider="${escapeHtml(acc.providerId)}" data-dash-switch-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("切换")}</button></td>
+                              <td>
+                                <div class="dash-ops-cell">
+                                  <button class="mini-btn" data-dash-switch-provider="${escapeHtml(acc.providerId)}" data-dash-switch-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("切换")}</button>
+                                  <button class="mini-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除")}</button>
+                                </div>
+                              </td>
                             </tr>
                           `;
                         })
@@ -6111,12 +6258,12 @@ function renderAccountRowHtml(
         : t("登录已失效，点击重新登录");
     compactSubHtml = `<div class="account-sub auth-logged-out"><span class="auth-dot-inline"></span><span class="quota-label-text">${loginHint}</span></div>`;
   } else if (hasPageError) {
-    compactSubHtml = `<div class="account-sub auth-page-error"><span class="auth-dot-inline error"></span><span class="quota-label-text">${escapeHtml(pageError!)}</span><button class="inline-relogin-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-relogin-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("清理重登")}</button></div>`;
+    compactSubHtml = `<div class="account-sub auth-page-error"><span class="auth-dot-inline error"></span><span class="quota-label-text">${escapeHtml(tBackend(pageError!))}</span><button class="inline-relogin-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-relogin-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("清理重登")}</button></div>`;
   } else if (!hasDetail) {
     const fallbackLabel = acc.autoAlias
       ? t("登录后自动同步额度")
       : t("正在同步额度明细…");
-    const quotaLabel = acc.quotaText ?? fallbackLabel;
+    const quotaLabel = acc.quotaText ? tBackend(acc.quotaText) : fallbackLabel;
     const isEmpty =
       acc.quotaPercent === 0 || Boolean(acc.quotaText?.includes("用尽"));
     const isLow =
@@ -6174,7 +6321,7 @@ function renderAccountRowHtml(
         </div>
         <div class="account-meta">
           <div class="account-alias-row">
-            <span class="account-alias" title="${escapeHtml(acc.alias)}">${escapeHtml(acc.alias)}</span>
+            <span class="account-alias" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
             ${proxyBadgeHtml}
             ${(acc.providerId === "hark" || acc.providerId === "muse" || acc.providerId === "dot") && acc.lightweightChat ? `<span class="proxy-badge lightweight-pill" title="${tHtml("已开启原生轻量单聊")}">${tHtml("轻量")}</span>` : ""}
             ${shortcutHint}
@@ -6243,7 +6390,7 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
       ${enabledProviders
         .map(
           (p) =>
-            `<button class="mobile-quick-item" data-quick-add-provider="${escapeHtml(p.id)}" type="button">${renderProviderLogo(p, "mobile-quick-logo")}<span>${tHtml("新增 {0} 账号", escapeHtml(p.shortName))}</span></button>`
+            `<button class="mobile-quick-item" data-quick-add-provider="${escapeHtml(p.id)}" type="button">${renderProviderLogo(p, "mobile-quick-logo")}<span>${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}</span></button>`
         )
         .join("")}
       <button class="mobile-quick-item" data-quick-action="external" type="button">${ICON_USER_PLUS}<span>${tHtml("API / CLI 成员")}</span></button>
@@ -6355,7 +6502,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const sidebarQuota = buildSidebarQuotaSummary(acc, presence, quotaState);
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
     if (presence.state === "offline") {
-      preview = pageError || t("登录态失效，请重登");
+      preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastMsg) {
       preview = t("已限额{0}", presence.resetText ? ` · ${presence.resetText}` : "");
     } else if (lastMsg) {
@@ -6366,10 +6513,10 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
             (lastMsg.media && lastMsg.media.length > 0
               ? t("[附件 {0}]", lastMsg.media.length)
               : lastMsg.status === "error"
-                ? t("[失败] {0}", lastMsg.error ?? t("发送失败"))
+                ? t("[失败] {0}", lastMsg.error ? tBackend(lastMsg.error) : t("发送失败"))
                 : t("正在回复…"));
     } else if (!sidebarQuota && acc.quotaText) {
-      preview = acc.quotaText;
+      preview = tBackend(acc.quotaText);
     } else if (sidebarQuota) {
       preview = lightweight ? t("点击开始对话") : t("点击打开会话");
     }
@@ -6392,12 +6539,17 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
-              <span class="wx-chat-name">${escapeHtml(acc.alias)}</span>
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(prov.shortName)}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
+              ${
+                presence.state === "offline"
+                  ? `<button class="wx-mob-del-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除该账号")}" type="button">${ICON_TRASH}</button>`
+                  : ""
+              }
             </div>
             ${renderSidebarQuotaStrip(acc, sidebarQuota)}
           </div>
@@ -6501,7 +6653,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           <div>${tHtml("当前分类下暂无匹配会话")}</div>
           <div>${q ? t("尝试切换为全部或更换关键词") : t("点击下方按钮切回全部会话")}</div>
           <div class="im-empty-actions">
-            ${filterProv && filterProv.enabled ? `<button class="btn primary" data-quick-add-provider="${escapeHtml(filterProv.id)}" type="button">${tHtml("新增 {0} 账号", escapeHtml(filterProv.shortName))}</button>` : ""}
+            ${filterProv && filterProv.enabled ? `<button class="btn primary" data-quick-add-provider="${escapeHtml(filterProv.id)}" type="button">${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(filterProv)))}</button>` : ""}
             <button class="btn ${filterProv && filterProv.enabled ? "" : "primary"}" data-chat-filter="all" type="button">${tHtml("查看全部会话")}</button>
           </div>
         </div>
@@ -6522,7 +6674,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">叠号</div>
+      <div class="mobile-im-title">${tHtml("叠号")}</div>
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
       </div>
@@ -6629,10 +6781,10 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
           <div class="qq-section-head" data-toggle-qq-group="${escapeHtml(groupKey)}">
             <span class="qq-chevron ${collapsed ? "collapsed" : ""}">▾</span>
             <span class="qq-section-logo">${renderProviderLogo(p, "qq-logo-img")}</span>
-            <span class="qq-section-title">${escapeHtml(p.name)}</span>
+            <span class="qq-section-title">${escapeHtml(localizeProviderName(p))}</span>
             <span class="qq-section-count">${countText}</span>
             ${p.isCustom ? `<button class="qq-head-add-btn danger" data-delete-custom-provider="${escapeHtml(p.id)}" type="button" title="${tHtml("删除自定义站点")}">${ICON_TRASH}</button>` : ""}
-            <button class="qq-head-add-btn" data-quick-add-provider="${escapeHtml(p.id)}" type="button" title="${tHtml("新增 {0} 账号", escapeHtml(p.shortName))}" aria-label="${tHtml("新增账号")}">${ICON_PLUS}</button>
+            <button class="qq-head-add-btn" data-quick-add-provider="${escapeHtml(p.id)}" type="button" title="${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}" aria-label="${tHtml("新增账号")}">${ICON_PLUS}</button>
           </div>
           ${
             collapsed
@@ -6752,7 +6904,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
         <div class="me-profile-card">
           ${renderAppLogoSvg("me-profile-logo")}
           <div class="me-profile-meta">
-            <div class="me-profile-name">叠号</div>
+            <div class="me-profile-name">${tHtml("叠号")}</div>
             <div class="me-profile-sub">${tHtml("{0} 个账号 · {1} 个群聊 · {2} 个 API/CLI", state.accounts.length, state.groupChats.length, extCount)}</div>
           </div>
         </div>
@@ -6953,7 +7105,7 @@ function formatConversationMarkdown(title: string, messages: GroupChatMessage[])
       lines.push("");
     }
     if (m.error) {
-      lines.push(t("> 状态说明：{0}", m.error), "");
+      lines.push(t("> 状态说明：{0}", tBackend(m.error)), "");
     }
     lines.push("---", "");
   }
@@ -7134,7 +7286,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
               const errHtml =
                 msg.status === "error" || msg.status === "needs_auth"
                   ? `<div class="group-error-box">
-                      ${msg.error ? `<span>${escapeHtml(msg.error)}</span>` : ""}
+                      ${msg.error ? `<span>${escapeHtml(tBackend(msg.error))}</span>` : ""}
                       <div class="direct-error-inline-actions">
                         <button class="btn mini-test-btn" data-direct-retry-msg-id="${escapeHtml(msg.id)}" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重试")}</button>
                         ${cfg.canSwitchWebView ? `<button class="btn mini-test-btn direct-switch-webview-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("切回网页端处理")}</button>` : ""}
@@ -7295,7 +7447,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
           : ""
       }
       ${cfg.drawerHtml ?? ""}
-      ${cueStageError ? `<div class="update-error-box cue-direct-err" role="alert">${escapeHtml(cueStageError)}</div>` : ""}
+      ${cueStageError ? `<div class="update-error-box cue-direct-err" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
       <div class="group-messages" data-chat-scroll-key="direct:${escapeHtml(cfg.providerId)}:${escapeHtml(cfg.uuid)}">${msgsHtml}</div>
       <div class="group-composer cue-direct-composer">
         ${attachRowHtml}
@@ -7423,16 +7575,18 @@ function renderNativeDirectStageCard(
       : `<div class="cue-direct-logo">${renderProviderLogo(provider)}</div>`;
     const cueQuotaLabel = acc.quotaDetail
       ? [
-          acc.quotaDetail.planLabel,
-          acc.quotaDetail.planSubtext || acc.quotaDetail.planValue,
-          acc.quotaDetail.extraValue ? t("额外 {0}", acc.quotaDetail.extraValue) : "",
+          tBackend(acc.quotaDetail.planLabel),
+          tBackend(acc.quotaDetail.planSubtext || acc.quotaDetail.planValue),
+          acc.quotaDetail.extraValue ? t("额外 {0}", tBackend(acc.quotaDetail.extraValue)) : "",
         ]
           .filter(Boolean)
           .join(" · ")
       : acc.quotaText && acc.quotaText !== "协议已连接"
-        ? acc.quotaText
+        ? tBackend(acc.quotaText)
         : "";
-    const cueQuotaTitle = acc.quotaDetail?.extraSubtext || cueQuotaLabel;
+    const cueQuotaTitle = acc.quotaDetail?.extraSubtext
+      ? tBackend(acc.quotaDetail.extraSubtext)
+      : cueQuotaLabel;
     const subHtml = [
       cookieInfo
         ? `<span class="cue-sub-pill ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.detailText)}">${escapeHtml(cookieInfo.shortText)}</span>`
@@ -7464,7 +7618,7 @@ function renderNativeDirectStageCard(
     const presence = resolveAccountPresence(state, acc);
     const presenceDotHtml = `<span class="wx-hdr-presence ${presence.state}" title="${escapeHtml(presence.label)}"></span>`;
     const modeSegHtml = isPureNative
-      ? `<span class="wx-stage-mode-pill proto" title="${tHtml("{0} 原生协议通道", isCue ? "Cue" : "小豆")}">${tHtml("⚡ 原生协议")}</span>`
+      ? `<span class="wx-stage-mode-pill proto" title="${tHtml("{0} 原生协议通道", isCue ? "Cue" : isDot ? "Dot" : t("小豆"))}">${tHtml("⚡ 原生协议")}</span>`
       : `
         <div class="wx-mode-seg" role="group" aria-label="${tHtml("对话模式切换")}">
           <span class="wx-mode-opt active">${tHtml("⚡ 协议")}</span>
@@ -7564,7 +7718,7 @@ function renderNativeDirectStageCard(
     return renderDirectChatShell(state, {
       providerId: acc.providerId,
       uuid: acc.uuid,
-      displayName: acc.alias,
+      displayName: localizeAccountAlias(acc.alias),
       avatarHtml: headerAvatar,
       badgeHtml: authBadge,
       subHtml,
@@ -7581,8 +7735,8 @@ function renderNativeDirectStageCard(
             ? `<div class="cue-direct-drawer">${dotPasteSection}</div>`
             : "",
       emptyTitle: isPureNative
-        ? t("{0} 原生单聊已就绪", provider.shortName)
-        : t("{0} 原生轻量单聊已就绪", provider.shortName),
+        ? t("{0} 原生单聊已就绪", localizeProviderShortName(provider))
+        : t("{0} 原生轻量单聊已就绪", localizeProviderShortName(provider)),
       emptyDesc: isCue
         ? t("直接发送消息即可与当前账号一对一对话，支持流式协议回复；也可切到左侧「群聊」多模型协同。")
         : isXiaodou
@@ -7615,7 +7769,7 @@ function renderNativeDirectStageCard(
             : avatarHtml
         }
         <div class="cue-stage-heading">
-          <div class="placeholder-title">${escapeHtml(acc.alias)}</div>
+          <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
           ${authBadge}
         </div>
         <div class="placeholder-desc">
@@ -7629,7 +7783,7 @@ function renderNativeDirectStageCard(
         <div class="cue-meta-rows">
           ${effectiveProxy ? `<div class="modal-hint">${tHtml("协议代理：")}<code>${escapeHtml(effectiveProxy)}</code></div>` : ""}
         </div>
-        ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(cueStageError)}</div>` : ""}
+        ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
         <div class="cue-stage-actions">
           ${
             isWaiting
@@ -7642,6 +7796,7 @@ function renderNativeDirectStageCard(
         </div>
         ${isWaiting && !dotShowManualPaste ? `<div class="cue-stage-actions"><button id="dot-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("浏览器未自动跳回？手动粘贴回调链接 / Token")}</button></div>` : ""}
         ${dotPasteSection}
+        <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
       </div>
     `;
   }
@@ -7655,11 +7810,15 @@ function renderNativeDirectStageCard(
         ? t("已扫码，请在手机端确认登录")
         : qrStatus === "confirmed"
           ? t("正在同步小豆账号信息…")
-          : qr?.message || (qrStatus === "loading" ? t("正在获取小豆登录二维码…") : t("请使用手机抖音 / 豆包 / 小豆 App 扫码"));
+          : qr?.message
+            ? tBackend(qr.message)
+            : qrStatus === "loading"
+              ? t("正在获取小豆登录二维码…")
+              : t("请使用手机抖音 / 豆包 / 小豆 App 扫码");
     const smsTabHtml = `
       <div class="xiaodou-sms-form">
         <div class="cue-stage-desc" style="margin:0;">${tHtml("点击下方按钮打开小豆官方安全认证窗口，使用手机号 + 验证码登录；成功后自动关闭窗口并切入纯原生小豆对话。")}</div>
-        ${xiaodouSmsHint ? `<div id="xiaodou-sms-hint" class="xiaodou-sms-hint">${escapeHtml(xiaodouSmsHint)}</div>` : ""}
+        ${xiaodouSmsHint ? `<div id="xiaodou-sms-hint" class="xiaodou-sms-hint">${escapeHtml(tBackend(xiaodouSmsHint))}</div>` : ""}
         <div class="cue-stage-actions">
           <button id="xiaodou-sso-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("手机号 + 验证码登录")}</button>
           <button id="xiaodou-check-login-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("已完成登录，立即同步")}</button>
@@ -7710,7 +7869,7 @@ function renderNativeDirectStageCard(
         ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("小豆协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
         ${avatarHtml}
         <div class="cue-stage-heading">
-          <div class="placeholder-title">${escapeHtml(acc.alias)}</div>
+          <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
           ${authBadge}
         </div>
         <div class="placeholder-desc">
@@ -7725,7 +7884,8 @@ function renderNativeDirectStageCard(
         <div class="cue-meta-rows">
           ${effectiveProxy ? `<div class="modal-hint">${tHtml("协议代理：")}<code>${escapeHtml(effectiveProxy)}</code></div>` : ""}
         </div>
-        ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(cueStageError)}</div>` : ""}
+        ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
+        <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
       </div>
     `;
   }
@@ -7748,7 +7908,7 @@ function renderNativeDirectStageCard(
       ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Cue 协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
       ${avatarHtml}
       <div class="cue-stage-heading">
-        <div class="placeholder-title">${escapeHtml(acc.alias)}</div>
+        <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
         ${authBadge}
       </div>
       <div class="placeholder-desc">
@@ -7764,9 +7924,10 @@ function renderNativeDirectStageCard(
         ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
         ${effectiveProxy ? `<div class="modal-hint">${tHtml("协议代理：")}<code>${escapeHtml(effectiveProxy)}</code></div>` : ""}
       </div>
-      ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(cueStageError)}</div>` : ""}
+      ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
       ${primaryActions}
       ${pasteSection}
+      <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
     </div>
   `;
 }
@@ -7780,7 +7941,9 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
     : undefined;
 
   if (switchingKey) {
-    const targetName = switchingAcc?.alias ?? provider.shortName;
+    const targetName = switchingAcc
+      ? localizeAccountAlias(switchingAcc.alias)
+      : localizeProviderShortName(provider);
     return `
       <main class="right-placeholder">
         <div class="stage-card">
@@ -7789,7 +7952,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
             <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
           </div>
           <div class="placeholder-title">${tHtml("正在加载「{0}」", escapeHtml(targetName))}</div>
-          <div class="placeholder-desc">${tHtml("首次打开正在渲染 {0} 页面，加载完成后再次切换将瞬间直达…", escapeHtml(provider.shortName))}</div>
+          <div class="placeholder-desc">${tHtml("首次打开正在渲染 {0} 页面，加载完成后再次切换将瞬间直达…", escapeHtml(localizeProviderShortName(provider)))}</div>
           <div class="progress-track"><div class="progress-bar"></div></div>
         </div>
       </main>
@@ -7824,7 +7987,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
               <div class="placeholder-title">${tHtml("正在等待系统浏览器完成 Google 授权…")}</div>
               <div class="placeholder-desc">${tHtml("请在默认浏览器中选择 Google 账号并确认返回「叠号」，授权完成后将自动接入原生协议单聊。")}</div>
               <div class="progress-track"><div class="progress-bar"></div></div>
-              ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(cueStageError)}</div>` : ""}
+              ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
               <div class="cue-stage-actions">
                 <button id="cue-cancel-waiting-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("返回登录页")}</button>
                 <button id="cue-browser-login-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新打开默认浏览器")}</button>
@@ -7846,6 +8009,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
                   `
                   : ""
               }
+              <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(activeCue.providerId)}" data-remove-uuid="${escapeHtml(activeCue.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
             </div>
           </main>
         `;
@@ -7867,11 +8031,12 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
             <div class="placeholder-title">${tHtml("正在等待系统浏览器完成授权…")}</div>
             <div class="placeholder-desc">${tHtml("请在默认浏览器中选择登录账号，授权完成后将自动同步会话并返回「叠号」。")}</div>
             <div class="progress-track"><div class="progress-bar"></div></div>
-            ${harkStageError ? `<div class="update-error-box" role="alert">${escapeHtml(harkStageError)}</div>` : ""}
+            ${harkStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(harkStageError))}</div>` : ""}
             <div class="cue-stage-actions">
               <button id="hark-cancel-waiting-btn" class="btn primary" type="button" ${harkStageBusy ? "disabled" : ""}>${tHtml("返回登录页")}</button>
               <button id="hark-reopen-browser-btn" class="btn" type="button" ${harkStageBusy ? "disabled" : ""}>${tHtml("重新打开默认浏览器")}</button>
             </div>
+            <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(activeHark.providerId)}" data-remove-uuid="${escapeHtml(activeHark.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
           </div>
         </main>
       `;
@@ -7927,9 +8092,9 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
       <main class="right-placeholder">
         <div class="stage-card">
           <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
-          <div class="placeholder-title">${tHtml("{0} · 待接入", escapeHtml(provider.name))}</div>
+          <div class="placeholder-title">${tHtml("{0} · 待接入", escapeHtml(localizeProviderName(provider)))}</div>
           <div class="placeholder-desc">${tHtml("首版暂未启用应用内嵌会话。访问官网不会覆盖上次已打开的账号记录。")}</div>
-          <button id="stage-open-site-btn" class="btn primary" type="button">${tHtml("打开 {0} 官网", escapeHtml(provider.shortName))}</button>
+          <button id="stage-open-site-btn" class="btn primary" type="button">${tHtml("打开 {0} 官网", escapeHtml(localizeProviderShortName(provider)))}</button>
         </div>
       </main>
     `;
@@ -7939,9 +8104,9 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
     <main class="right-placeholder">
       <div class="stage-card">
         <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
-        <div class="placeholder-title">${escapeHtml(provider.name)}</div>
+        <div class="placeholder-title">${escapeHtml(localizeProviderName(provider))}</div>
         <div class="placeholder-desc">${tHtml("从左侧选择一个账号进入对话，或新建账号开启独立隔离登录。")}</div>
-        <button id="stage-add-btn" class="btn primary" type="button">${tHtml("+ 新增 {0} 账号", escapeHtml(provider.shortName))}</button>
+        <button id="stage-add-btn" class="btn primary" type="button">${tHtml("+ 新增 {0} 账号", escapeHtml(localizeProviderShortName(provider)))}</button>
       </div>
     </main>
   `;
@@ -8014,7 +8179,7 @@ function memberProviderTag(providerId: string): string {
   if (providerId === "muse") return "Muse";
   if (providerId === "hark") return "Hark";
   if (providerId === "cue") return "Cue";
-  if (providerId === "xiaodou") return "小豆";
+  if (providerId === "xiaodou") return t("小豆");
   if (providerId === "dot") return "Dot";
   if (providerId === "api") return "API";
   if (providerId === "cli") return "CLI";
@@ -8675,7 +8840,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               msg.status === "needs_auth"
                 ? `
                   <div class="group-auth-card">
-                    <span>${escapeHtml(msg.error || t("检测到安全授权弹窗，请切到该账号确认后重试"))}</span>
+                    <span>${escapeHtml(msg.error ? tBackend(msg.error) : t("检测到安全授权弹窗，请切到该账号确认后重试"))}</span>
                     <div class="group-error-ops">
                       <button class="mini-btn primary-text" data-retry-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("重试")}</button>
                       ${canSyncReply ? `<button class="mini-btn" data-sync-msg-id="${escapeHtml(msg.id)}" type="button" ${isSyncing ? "disabled" : ""}>${isSyncing ? t("同步中…") : t("同步回复")}</button>` : ""}
@@ -8686,7 +8851,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 : msg.status === "error" && msg.error
                   ? `
                     <div class="group-error-box">
-                      <span>${escapeHtml(msg.error)}</span>
+                      <span>${escapeHtml(tBackend(msg.error))}</span>
                       <div class="group-error-ops">
                         <button class="mini-btn primary-text" data-retry-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("重试")}</button>
                         ${canSyncReply ? `<button class="mini-btn" data-sync-msg-id="${escapeHtml(msg.id)}" type="button" ${isSyncing ? "disabled" : ""}>${isSyncing ? t("同步中…") : t("同步回复")}</button>` : ""}
@@ -9195,15 +9360,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       lanShareInfo: null,
       lanPullAddrDraft: "",
       lanPullPassDraft: "",
+      cloudProvider: state.settings.webdav?.provider ?? "webdav",
       webdavUrlDraft: state.settings.webdav?.url ?? "",
       webdavUserDraft: state.settings.webdav?.username ?? "",
       webdavPassDraft: state.settings.webdav?.password ?? "",
       webdavFilenameDraft: state.settings.webdav?.filename || "maam-sync.maam",
+      cloudAuthHeaderDraft: state.settings.webdav?.authHeaderName ?? "",
+      cloudAuthTokenDraft: state.settings.webdav?.authToken ?? "",
+      cloudGistIdDraft: state.settings.webdav?.gistId ?? "",
+      cloudSlotIdDraft: state.settings.webdav?.slotId || "default",
       webdavSyncPassDraft: state.settings.webdav?.syncPassphrase ?? "",
       webdavAutoEnabled: Boolean(state.settings.webdav?.autoSyncEnabled),
       webdavAutoPullStartup: state.settings.webdav?.autoPullOnStartup ?? true,
+      cloudAutoPushOnAuth: state.settings.webdav?.autoPushOnAuth ?? true,
+      cloudAutoPullOnResume: state.settings.webdav?.autoPullOnResume ?? true,
       webdavAutoIntervalMins: state.settings.webdav?.autoPushIntervalMins ?? 15,
       webdavAutoIncludeProxy: Boolean(state.settings.webdav?.autoIncludeProxy),
+      cloudConfigQr: null,
+      cloudConfigImportDraft: "",
       webdavHint: undefined,
       fileExportPassDraft: "",
       fileExportResult: null,
@@ -9882,7 +10056,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!msg || !msg.content.trim()) return;
       const prefix =
         msg.role === "user"
-          ? "[用户]"
+          ? t("[用户]")
           : `[${resolveGroupMessageSenderName(state, msg)}]`;
       await callCommand("append_group_shared_context", {
         groupId: state.activeGroupId,
@@ -10028,10 +10202,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const round = getLatestRoundCompletedReplies(state, activeGroup);
     if (!round) return;
     const head = round.userText
-      ? `已有结论（议题：${round.userText.replace(/\s+/g, " ").slice(0, 80)}）`
-      : "已有结论";
+      ? t("已有结论（议题：{0}）", round.userText.replace(/\s+/g, " ").slice(0, 80))
+      : t("已有结论");
     const lines = round.replies.map(
-      (r, i) => `- 观点${i + 1}: ${r.text.replace(/\s+/g, " ").slice(0, 280)}`
+      (r, i) => t("- 观点{0}: {1}", i + 1, r.text.replace(/\s+/g, " ").slice(0, 280))
     );
     const snippet = `${head}\n${lines.join("\n")}`.slice(0, 1800);
     await callCommand("append_group_shared_context", {
@@ -10688,7 +10862,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       minimizeToTray: state.settings.minimizeToTray,
       globalShortcut: state.settings.globalShortcut,
       autoApprove: Boolean(state.settings.autoApprove),
-      isolateSameProxyKeepAlive: state.settings.isolateSameProxyKeepAlive ?? true,
+      isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
       silentSyncIntervalMins: state.settings.silentSyncIntervalMins ?? 15,
       enableProtocolTransport: state.settings.enableProtocolTransport ?? true,
       uiZoomPercent: clampUiZoomPercent(state.settings.uiZoomPercent),
@@ -10852,6 +11026,99 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     render();
   });
 
+  const buildCloudRequestConfig = (cur: Extract<typeof modal, { kind: "sync" }>) => ({
+    provider: cur.cloudProvider,
+    url: cur.webdavUrlDraft.trim(),
+    username: cur.webdavUserDraft.trim(),
+    password: cur.webdavPassDraft,
+    filename: cur.webdavFilenameDraft.trim() || null,
+    authHeaderName: cur.cloudAuthHeaderDraft.trim(),
+    authToken: cur.cloudAuthTokenDraft.trim(),
+    gistId: cur.cloudGistIdDraft.trim(),
+    slotId: cur.cloudSlotIdDraft.trim() || "default",
+  });
+
+  const syncCloudModalDrafts = (
+    cur: Extract<typeof modal, { kind: "sync" }>,
+    snap: ManagerSnapshot
+  ) => {
+    const w = snap.settings.webdav;
+    if (!w) return;
+    cur.cloudProvider = w.provider ?? "webdav";
+    cur.cloudDraftsByProvider = {};
+    cur.webdavUrlDraft = w.url ?? "";
+    cur.webdavUserDraft = w.username ?? "";
+    cur.webdavPassDraft = w.password ?? "";
+    cur.webdavFilenameDraft = w.filename || "maam-sync.maam";
+    cur.cloudAuthHeaderDraft = w.authHeaderName ?? "";
+    cur.cloudAuthTokenDraft = w.authToken ?? "";
+    cur.cloudGistIdDraft = w.gistId ?? "";
+    cur.cloudSlotIdDraft = w.slotId || "default";
+    cur.webdavSyncPassDraft = w.syncPassphrase ?? "";
+    cur.webdavAutoEnabled = Boolean(w.autoSyncEnabled);
+    cur.webdavAutoPullStartup = w.autoPullOnStartup ?? true;
+    cur.cloudAutoPushOnAuth = w.autoPushOnAuth ?? true;
+    cur.cloudAutoPullOnResume = w.autoPullOnResume ?? true;
+    cur.webdavAutoIntervalMins = w.autoPushIntervalMins ?? 15;
+    cur.webdavAutoIncludeProxy = Boolean(w.autoIncludeProxy);
+  };
+
+  document.querySelectorAll<HTMLButtonElement>("[data-cloud-provider]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "sync") return;
+      const next = (btn.dataset.cloudProvider || "webdav") as CloudSyncProvider;
+      if (next === modal.cloudProvider) return;
+      modal.cloudDraftsByProvider ??= {};
+      modal.cloudDraftsByProvider[modal.cloudProvider] = {
+        url: modal.webdavUrlDraft,
+        username: modal.webdavUserDraft,
+        password: modal.webdavPassDraft,
+        filename: modal.webdavFilenameDraft,
+        authHeaderName: modal.cloudAuthHeaderDraft,
+        authToken: modal.cloudAuthTokenDraft,
+        gistId: modal.cloudGistIdDraft,
+        slotId: modal.cloudSlotIdDraft,
+      };
+      const savedProvider = state.settings.webdav?.provider ?? "webdav";
+      const restored =
+        modal.cloudDraftsByProvider[next] ??
+        (next === savedProvider && state.settings.webdav
+          ? {
+              url: state.settings.webdav.url ?? "",
+              username: state.settings.webdav.username ?? "",
+              password: state.settings.webdav.password ?? "",
+              filename: state.settings.webdav.filename || "maam-sync.maam",
+              authHeaderName: state.settings.webdav.authHeaderName ?? "",
+              authToken: state.settings.webdav.authToken ?? "",
+              gistId: state.settings.webdav.gistId ?? "",
+              slotId: state.settings.webdav.slotId || "default",
+            }
+          : {
+              url: "",
+              username: "",
+              password: "",
+              filename: "maam-sync.maam",
+              authHeaderName: "",
+              authToken: "",
+              gistId: "",
+              slotId: "default",
+            });
+      modal.cloudProvider = next;
+      modal.webdavUrlDraft = restored.url;
+      modal.webdavUserDraft = restored.username;
+      modal.webdavPassDraft = restored.password;
+      modal.webdavFilenameDraft = restored.filename;
+      modal.cloudAuthHeaderDraft = restored.authHeaderName;
+      modal.cloudAuthTokenDraft = restored.authToken;
+      modal.cloudGistIdDraft = restored.gistId;
+      modal.cloudSlotIdDraft = restored.slotId;
+      modal.cloudConfigQr = null;
+      modal.webdavHint = undefined;
+      modal.error = undefined;
+      render();
+    });
+  });
+
   document.querySelector<HTMLInputElement>("#sync-webdav-url")?.addEventListener("input", (ev) => {
     if (modal.kind !== "sync") return;
     modal.webdavUrlDraft = (ev.currentTarget as HTMLInputElement).value;
@@ -10877,6 +11144,30 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     modal.error = undefined;
   });
 
+  document.querySelector<HTMLInputElement>("#sync-cloud-header")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudAuthHeaderDraft = (ev.currentTarget as HTMLInputElement).value;
+    modal.error = undefined;
+  });
+
+  document.querySelector<HTMLInputElement>("#sync-cloud-token")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudAuthTokenDraft = (ev.currentTarget as HTMLInputElement).value;
+    modal.error = undefined;
+  });
+
+  document.querySelector<HTMLInputElement>("#sync-cloud-gist-id")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudGistIdDraft = (ev.currentTarget as HTMLInputElement).value;
+    modal.error = undefined;
+  });
+
+  document.querySelector<HTMLInputElement>("#sync-cloud-slot")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudSlotIdDraft = (ev.currentTarget as HTMLInputElement).value;
+    modal.error = undefined;
+  });
+
   document.querySelector<HTMLInputElement>("#sync-webdav-sync-pass")?.addEventListener("input", (ev) => {
     if (modal.kind !== "sync") return;
     modal.webdavSyncPassDraft = (ev.currentTarget as HTMLInputElement).value;
@@ -10891,13 +11182,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     cur.webdavHint = undefined;
     render();
     try {
-      const res = await invoke<WebDavTestResult>("test_webdav_sync", {
-        url: cur.webdavUrlDraft.trim(),
-        username: cur.webdavUserDraft.trim(),
-        password: cur.webdavPassDraft,
-        filename: cur.webdavFilenameDraft.trim() || null,
+      const res = await invoke<CloudSyncTestResult>("test_cloud_sync", {
+        config: buildCloudRequestConfig(cur),
       });
       if (modal === cur) {
+        if (res.resolvedGistId && !cur.cloudGistIdDraft.trim()) {
+          cur.cloudGistIdDraft = res.resolvedGistId;
+        }
         cur.webdavHint = res.message;
       }
     } catch (err) {
@@ -10924,18 +11215,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     cur.importSummary = null;
     render();
     try {
-      const res = await invoke<WebDavPushResult>("push_webdav_sync", {
-        url: cur.webdavUrlDraft.trim(),
-        username: cur.webdavUserDraft.trim(),
-        password: cur.webdavPassDraft,
-        filename: cur.webdavFilenameDraft.trim() || null,
+      const res = await invoke<CloudSyncPushResult>("push_cloud_sync", {
+        config: buildCloudRequestConfig(cur),
         passphrase: cur.webdavSyncPassDraft,
         includeProxy: cur.includeProxy,
         accountKeys: cur.selectedAccountKeys,
       });
       if (modal === cur) {
         const kb = Math.max(1, Math.round(res.sizeBytes / 1024));
-        cur.webdavHint = t("已加密上传 {0} 个账号（含 {1} 个登录态，约 {2} KB）至 WebDAV", res.accountCount, res.cookieAccountCount, kb);
+        const gistNote =
+          res.resolvedGistId && !cur.cloudGistIdDraft.trim()
+            ? t("（已自动创建私有 Gist：{0}）", res.resolvedGistId)
+            : "";
+        if (res.resolvedGistId) {
+          cur.cloudGistIdDraft = res.resolvedGistId;
+        }
+        cur.webdavHint =
+          t("已加密上传 {0} 个账号（含 {1} 个登录态，约 {2} KB）", res.accountCount, res.cookieAccountCount, kb) +
+          gistNote;
       }
     } catch (err) {
       if (modal === cur) cur.error = String(err);
@@ -10956,11 +11253,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     cur.importSummary = null;
     render();
     try {
-      const res = await invoke<ImportSyncBundleResponse>("pull_webdav_sync", {
-        url: cur.webdavUrlDraft.trim(),
-        username: cur.webdavUserDraft.trim(),
-        password: cur.webdavPassDraft,
-        filename: cur.webdavFilenameDraft.trim() || null,
+      const res = await invoke<ImportSyncBundleResponse>("pull_cloud_sync", {
+        config: buildCloudRequestConfig(cur),
         passphrase: cur.webdavSyncPassDraft,
         includeProxy: cur.includeProxy,
       });
@@ -10987,6 +11281,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (modal.kind !== "sync") return;
     modal.webdavAutoPullStartup = (ev.currentTarget as HTMLInputElement).checked;
   });
+  document.querySelector<HTMLInputElement>("#sync-cloud-auto-push-auth")?.addEventListener("change", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudAutoPushOnAuth = (ev.currentTarget as HTMLInputElement).checked;
+  });
+  document.querySelector<HTMLInputElement>("#sync-cloud-auto-pull-resume")?.addEventListener("change", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudAutoPullOnResume = (ev.currentTarget as HTMLInputElement).checked;
+  });
   document.querySelector<HTMLInputElement>("#sync-webdav-auto-proxy")?.addEventListener("change", (ev) => {
     if (modal.kind !== "sync") return;
     modal.webdavAutoIncludeProxy = (ev.currentTarget as HTMLInputElement).checked;
@@ -11003,14 +11305,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     cur.webdavHint = undefined;
     render();
     try {
-      snapshot = await invoke<ManagerSnapshot>("update_webdav_auto_sync", {
-        url: cur.webdavUrlDraft.trim(),
-        username: cur.webdavUserDraft.trim(),
-        password: cur.webdavPassDraft,
-        filename: cur.webdavFilenameDraft.trim() || null,
+      snapshot = await invoke<ManagerSnapshot>("update_cloud_sync_config", {
+        config: buildCloudRequestConfig(cur),
         syncPassphrase: cur.webdavSyncPassDraft,
         autoSyncEnabled: cur.webdavAutoEnabled,
         autoPullOnStartup: cur.webdavAutoPullStartup,
+        autoPushOnAuth: cur.cloudAutoPushOnAuth,
+        autoPullOnResume: cur.cloudAutoPullOnResume,
         autoPushIntervalMins: cur.webdavAutoIntervalMins,
         autoIncludeProxy: cur.webdavAutoIncludeProxy,
       });
@@ -11023,6 +11324,121 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     } finally {
       if (modal === cur) {
         cur.webdavAutoSaving = false;
+        render();
+      }
+    }
+  });
+
+  document.querySelector("#sync-cloud-cfg-gen-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.cloudConfigQrBusy) return;
+    cur.cloudConfigQrBusy = true;
+    cur.error = undefined;
+    render();
+    try {
+      const qr = await invoke<CloudSyncConfigQrResult>("export_cloud_sync_config_qr", {
+        config: buildCloudRequestConfig(cur),
+        syncPassphrase: cur.webdavSyncPassDraft,
+        autoSyncEnabled: cur.webdavAutoEnabled,
+        autoPullOnStartup: cur.webdavAutoPullStartup,
+        autoPushOnAuth: cur.cloudAutoPushOnAuth,
+        autoPullOnResume: cur.cloudAutoPullOnResume,
+        autoPushIntervalMins: cur.webdavAutoIntervalMins,
+        autoIncludeProxy: cur.webdavAutoIncludeProxy,
+      });
+      if (modal === cur) {
+        cur.cloudConfigQr = qr;
+      }
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.cloudConfigQrBusy = false;
+        render();
+      }
+    }
+  });
+
+  document.querySelector("#sync-cloud-cfg-copy-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || !cur.cloudConfigQr) return;
+    try {
+      await navigator.clipboard.writeText(cur.cloudConfigQr.configUri);
+      cur.webdavHint = t("已复制配置串");
+    } catch {
+      cur.webdavHint = t("复制失败，请手动复制配置串");
+    }
+    render();
+  });
+
+  document.querySelector<HTMLInputElement>("#sync-cloud-cfg-input")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "sync") return;
+    modal.cloudConfigImportDraft = (ev.currentTarget as HTMLInputElement).value;
+    modal.error = undefined;
+  });
+
+  const applyCloudConfigUri = async (
+    cur: Extract<typeof modal, { kind: "sync" }>,
+    rawUri: string
+  ) => {
+    const uri = rawUri.trim();
+    if (!uri) {
+      cur.error = t("请先粘贴 maam-cloud-cfg:// 配置串");
+      render();
+      return;
+    }
+    cur.cloudConfigImportBusy = true;
+    cur.error = undefined;
+    cur.webdavHint = undefined;
+    render();
+    try {
+      snapshot = await invoke<ManagerSnapshot>("import_cloud_sync_config_uri", {
+        configUri: uri,
+        pullNow: true,
+      });
+      syncViewModeFromSnapshot(snapshot);
+      if (modal === cur) {
+        cur.tab = "webdav";
+        cur.cloudConfigImportDraft = "";
+        syncCloudModalDrafts(cur, snapshot);
+        cur.webdavHint = t("已导入云端同步配置并完成首轮同步");
+      }
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.cloudConfigImportBusy = false;
+        render();
+      }
+    }
+  };
+
+  document.querySelector("#sync-cloud-cfg-import-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.cloudConfigImportBusy) return;
+    await applyCloudConfigUri(cur, cur.cloudConfigImportDraft);
+  });
+
+  document.querySelector("#sync-cloud-cfg-scan-btn")?.addEventListener("click", async () => {
+    const cur = modal;
+    if (cur.kind !== "sync" || cur.cloudConfigImportBusy) return;
+    cur.cloudConfigImportBusy = true;
+    cur.error = undefined;
+    render();
+    try {
+      const scanned = await invoke<ScanQrResult>("scan_sync_qr_code");
+      if (modal !== cur || scanned.cancelled) return;
+      const raw = (scanned.content || "").trim();
+      if (!raw) {
+        cur.error = t("未识别到有效的同步二维码内容");
+        return;
+      }
+      await applyCloudConfigUri(cur, raw);
+    } catch (err) {
+      if (modal === cur) cur.error = String(err);
+    } finally {
+      if (modal === cur) {
+        cur.cloudConfigImportBusy = false;
         render();
       }
     }
@@ -11176,6 +11592,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         cur.error = t("未识别到有效的同步二维码内容");
         return;
       }
+      if (raw.startsWith("maam-cloud-cfg://")) {
+        await applyCloudConfigUri(cur, raw);
+        return;
+      }
       let parsedAddr = raw;
       let parsedPass = cur.lanPullPassDraft.trim();
       const hashIdx = raw.indexOf("#");
@@ -11224,6 +11644,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#sync-lan-pull-btn")?.addEventListener("click", async () => {
     const cur = modal;
     if (cur.kind !== "sync" || cur.lanPullBusy) return;
+    if (cur.lanPullAddrDraft.trim().startsWith("maam-cloud-cfg://")) {
+      await applyCloudConfigUri(cur, cur.lanPullAddrDraft.trim());
+      return;
+    }
     cur.lanPullBusy = true;
     cur.error = undefined;
     cur.importSummary = null;
@@ -12512,7 +12936,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const attachBlock = textFiles
         .map((f) => {
           const ext = f.name.includes(".") ? f.name.split(".").pop()?.toLowerCase() ?? "text" : "text";
-          return `[附件: ${f.name}]\n\`\`\`${ext}\n${(f.textContent ?? "").trimEnd()}\n\`\`\``;
+          return `${t("[附件: {0}]", f.name)}\n\`\`\`${ext}\n${(f.textContent ?? "").trimEnd()}\n\`\`\``;
         })
         .join("\n\n");
       const text = [baseText, attachBlock].filter(Boolean).join("\n\n");
@@ -14708,7 +15132,7 @@ async function bootstrap(): Promise<void> {
     const textEl = document.querySelector<HTMLElement>("#update-progress-text");
     const pctEl = document.querySelector<HTMLElement>("#update-progress-pct");
     if (barEl && textEl && pctEl && lastRenderedUpdateStage === evt.stage && evt.stage !== "error") {
-      textEl.textContent = evt.message;
+      textEl.textContent = tBackend(evt.message);
       pctEl.textContent = formatProgressSummary(evt);
       if (evt.percent === null) {
         barEl.classList.add("indeterminate");

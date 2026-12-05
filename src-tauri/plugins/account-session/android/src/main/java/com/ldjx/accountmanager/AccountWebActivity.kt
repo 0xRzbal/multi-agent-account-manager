@@ -1074,6 +1074,7 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AccountSessionLanguage.init(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         AccountSessionCoordinator.attachActivity(this)
@@ -1448,7 +1449,10 @@ class AccountWebActivity : AppCompatActivity() {
             AccountSessionCoordinator.emitSessionFailed(
                 spec.switchSeq,
                 spec.viewInstanceId,
-                "设备系统 WebView 不支持 MULTI_PROFILE",
+                AccountSessionLanguage.text(
+                    "设备系统 WebView 不支持 MULTI_PROFILE",
+                    "System WebView does not support MULTI_PROFILE",
+                ),
             )
             closingFromManager = true
             finish()
@@ -1467,7 +1471,10 @@ class AccountWebActivity : AppCompatActivity() {
                 AccountSessionCoordinator.emitSessionFailed(
                     spec.switchSeq,
                     spec.viewInstanceId,
-                    "Android WebView Profile 核对不匹配，已阻止加载",
+                    AccountSessionLanguage.text(
+                        "Android WebView Profile 核对不匹配，已阻止加载",
+                        "Android WebView profile verification failed",
+                    ),
                 )
                 closingFromManager = true
                 finish()
@@ -1543,7 +1550,10 @@ class AccountWebActivity : AppCompatActivity() {
                         AccountSessionCoordinator.emitSessionFailed(
                             spec.switchSeq,
                             spec.viewInstanceId,
-                            "顶层页面来源或资料归属核验未通过，已回退管理页",
+                            AccountSessionLanguage.text(
+                                "顶层页面来源或资料归属核验未通过，已回退管理页",
+                                "Top-level page origin or profile ownership check failed",
+                            ),
                         )
                         closeAndFinishFromManager()
                         return
@@ -1567,7 +1577,14 @@ class AccountWebActivity : AppCompatActivity() {
 
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     if (view === mainWebView && currentSpec === spec) {
-                        AccountSessionCoordinator.emitSessionFailed(spec.switchSeq, spec.viewInstanceId, "账号页面已被系统回收，请重新打开")
+                        AccountSessionCoordinator.emitSessionFailed(
+                            spec.switchSeq,
+                            spec.viewInstanceId,
+                            AccountSessionLanguage.text(
+                                "账号页面已被系统回收，请重新打开",
+                                "Account page was reclaimed by the system. Please reopen.",
+                            ),
+                        )
                         closeAndFinishFromManager()
                     }
                     return true
@@ -1681,10 +1698,14 @@ class AccountWebActivity : AppCompatActivity() {
             mainWebView = null
             mainWebContainer.removeAllViews()
             runCatching { wv?.destroy() }
+            val detail = t.message ?: t.javaClass.simpleName
             AccountSessionCoordinator.emitSessionFailed(
                 spec.switchSeq,
                 spec.viewInstanceId,
-                "打开 Android WebView 会话失败: ${t.message ?: t.javaClass.simpleName}",
+                AccountSessionLanguage.text(
+                    "打开 Android WebView 会话失败: $detail",
+                    "Failed to open Android WebView session: $detail",
+                ),
             )
             closingFromManager = true
             finish()
@@ -1887,7 +1908,7 @@ class AccountWebActivity : AppCompatActivity() {
             return
         }
         val wv = mainWebView ?: return
-        headerTitleView.text = title
+        headerTitleView.text = AccountSessionLanguage.localizeTitle(title)
         loadingView.visibility = View.GONE
         wv.visibility = View.VISIBLE
         wv.isFocusable = true
@@ -2232,7 +2253,10 @@ class AccountWebActivity : AppCompatActivity() {
             AccountSessionCoordinator.emitExternalAuthUnavailable(
                 spec.switchSeq,
                 spec.viewInstanceId,
-                "Google OAuth 按政策需使用系统浏览器，请使用邮箱/手机号登录，或在账号设置中通过「导入 Cookie」载入登录态",
+                AccountSessionLanguage.text(
+                    "Google OAuth 按政策需使用系统浏览器，请使用邮箱/手机号登录，或在账号设置中通过「导入 Cookie」载入登录态",
+                    "Google OAuth requires the system browser. Sign in with email/phone or import cookies in Account Settings.",
+                ),
                 raw,
             )
             return true
@@ -2353,7 +2377,7 @@ class AccountWebActivity : AppCompatActivity() {
                 for (hop in 0 until 10) {
                     val scheme = currentUrl.protocol.lowercase()
                     if (scheme != "https" && scheme != "http") {
-                        throw IllegalArgumentException("不支持的下载地址协议")
+                        throw IllegalArgumentException(AccountSessionLanguage.text("不支持的下载地址协议", "Unsupported download URL protocol"))
                     }
                     val rawConn = if (downloadProxy != null) {
                         currentUrl.openConnection(downloadProxy)
@@ -2385,17 +2409,17 @@ class AccountWebActivity : AppCompatActivity() {
                     ) {
                         val loc = c.getHeaderField("Location")
                         c.disconnect()
-                        if (loc.isNullOrBlank()) throw IllegalStateException("下载重定向缺少目标地址")
+                        if (loc.isNullOrBlank()) throw IllegalStateException(AccountSessionLanguage.text("下载重定向缺少目标地址", "Download redirect missing target URL"))
                         currentUrl = URL(currentUrl, loc)
                         continue
                     }
                     activeConn = c
                     break
                 }
-                conn = activeConn ?: throw IllegalStateException("下载重定向次数过多")
+                conn = activeConn ?: throw IllegalStateException(AccountSessionLanguage.text("下载重定向次数过多", "Too many download redirects"))
                 val status = conn.responseCode
                 if (status !in 200..299) {
-                    throw IllegalStateException("服务器返回错误状态（HTTP $status）")
+                    throw IllegalStateException(AccountSessionLanguage.text("服务器返回错误状态（HTTP $status）", "Server error (HTTP $status)"))
                 }
                 val contentDisp = conn.getHeaderField("Content-Disposition")
                 val serverMime = conn.contentType ?: declaredMime
@@ -2411,7 +2435,7 @@ class AccountWebActivity : AppCompatActivity() {
                 }
                 onDownloadCompleted(sessionGen, saved)
             } catch (t: Throwable) {
-                onDownloadFailed(sessionGen, t.message ?: "网络下载失败")
+                onDownloadFailed(sessionGen, t.message ?: AccountSessionLanguage.text("网络下载失败", "Network download failed"))
             } finally {
                 conn?.disconnect()
             }
@@ -2454,7 +2478,7 @@ class AccountWebActivity : AppCompatActivity() {
                 }
                 onDownloadCompleted(sessionGen, saved)
             } catch (t: Throwable) {
-                onDownloadFailed(sessionGen, t.message ?: "保存数据失败")
+                onDownloadFailed(sessionGen, t.message ?: AccountSessionLanguage.text("保存数据失败", "Failed to save data"))
             }
         }
     }
@@ -2515,7 +2539,7 @@ class AccountWebActivity : AppCompatActivity() {
                   bridge.finishBlobDownload(token, ${if (isPopup) "true" else "false"});
                 } catch (e) {
                   try {
-                    bridge.failBlobDownload(token, (e && e.message) ? String(e.message) : '读取 Blob 文件失败', ${if (isPopup) "true" else "false"});
+                    bridge.failBlobDownload(token, (e && e.message) ? String(e.message) : ${JSONObject.quote(AccountSessionLanguage.text("读取 Blob 文件失败", "Failed to read blob file"))}, ${if (isPopup) "true" else "false"});
                   } catch (_) {}
                 }
               })();
@@ -2568,7 +2592,7 @@ class AccountWebActivity : AppCompatActivity() {
                 }
             } catch (t: Throwable) {
                 tempFile.delete()
-                onDownloadFailed(meta.generation, t.message ?: "无法创建临时下载文件")
+                onDownloadFailed(meta.generation, t.message ?: AccountSessionLanguage.text("无法创建临时下载文件", "Failed to create temporary download file"))
             }
         }
 
@@ -2593,7 +2617,7 @@ class AccountWebActivity : AppCompatActivity() {
                         activeBlobSessions.remove(token)
                         runCatching { active.stream.close() }
                         active.tempFile.delete()
-                        onDownloadFailed(active.generation, "文件超过 256MB 大小限制")
+                        onDownloadFailed(active.generation, AccountSessionLanguage.text("文件超过 256MB 大小限制", "File exceeds 256MB limit"))
                         return
                     }
                     active.stream.write(bytes)
@@ -2601,7 +2625,7 @@ class AccountWebActivity : AppCompatActivity() {
                 }
             } catch (t: Throwable) {
                 abortBlobSession(token)
-                onDownloadFailed(session.generation, t.message ?: "写入下载分片失败")
+                onDownloadFailed(session.generation, t.message ?: AccountSessionLanguage.text("写入下载分片失败", "Failed to write download chunk"))
             }
         }
 
@@ -2637,7 +2661,7 @@ class AccountWebActivity : AppCompatActivity() {
                     }
                     onDownloadCompleted(session.generation, saved)
                 } catch (t: Throwable) {
-                    onDownloadFailed(session.generation, t.message ?: "导出文件失败")
+                    onDownloadFailed(session.generation, t.message ?: AccountSessionLanguage.text("导出文件失败", "Failed to export file"))
                 } finally {
                     session.tempFile.delete()
                 }
@@ -2657,7 +2681,7 @@ class AccountWebActivity : AppCompatActivity() {
                 }
             }
             if (gen != null) {
-                onDownloadFailed(gen, reason.ifBlank { "下载失败" })
+                onDownloadFailed(gen, reason.ifBlank { AccountSessionLanguage.text("下载失败", "Download failed") })
             }
         }
     }
@@ -2684,7 +2708,7 @@ class AccountWebActivity : AppCompatActivity() {
         val buf = ByteArray(16 * 1024)
         while (true) {
             if (Thread.currentThread().isInterrupted || sessionGen != activeSessionGeneration.get()) {
-                throw InterruptedException("会话已切换")
+                throw InterruptedException(AccountSessionLanguage.text("会话已切换", "Session switched"))
             }
             val n = input.read(buf)
             if (n <= 0) break
@@ -2708,11 +2732,11 @@ class AccountWebActivity : AppCompatActivity() {
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("无法创建系统下载目录文件")
+                ?: throw IllegalStateException(AccountSessionLanguage.text("无法创建系统下载目录文件", "Unable to create file in Downloads"))
             try {
                 resolver.openOutputStream(itemUri, "w")?.use { out ->
                     writer(out)
-                } ?: throw IllegalStateException("无法写入系统下载文件")
+                } ?: throw IllegalStateException(AccountSessionLanguage.text("无法写入系统下载文件", "Unable to write file to Downloads"))
                 val doneValues = ContentValues().apply {
                     put(MediaStore.Downloads.IS_PENDING, 0)
                 }

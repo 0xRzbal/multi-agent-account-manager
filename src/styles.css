@@ -10225,3 +10225,145 @@ body.wx-col-resizing * {
   color: #f87171;
   background: rgba(239, 68, 68, 0.16);
 }
+
+.cloud-provider-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cloud-provider-tab {
+  border: 1px solid var(--wx-border, var(--border));
+  background: var(--wx-input-bg, var(--bg-soft));
+  color: var(--wx-text-sub, var(--text-sub));
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.15s ease;
+}
+
+.cloud-provider-tab:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--wx-text, var(--text));
+}
+
+.cloud-provider-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.cloud-cfg-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .cloud-provider-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.wx-chat-sub-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wx-chat-del-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--danger, #dc2626);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wx-chat-del-btn svg,
+.wx-mob-del-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.wx-chat-row:hover .wx-chat-del-btn,
+.wx-chat-del-btn.always-show {
+  display: inline-flex;
+}
+
+.wx-chat-del-btn:hover,
+.wx-mob-del-btn:hover {
+  background: rgba(220, 38, 38, 0.12);
+}
+
+.wx-mob-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--danger, #dc2626);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wx-hdr-btn.danger {
+  color: var(--danger, #dc2626);
+}
+
+.wx-hdr-btn.danger:hover {
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--danger, #dc2626);
+}
+
+.modal-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  flex-wrap: wrap;
+}
+
+.dash-alert-ops,
+.dash-ops-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-btn.danger {
+  color: var(--danger, #dc2626);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.mini-btn.danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: var(--danger, #dc2626);
+}
+
+.cue-stage-danger-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.mini-link-btn.danger {
+  color: var(--danger, #dc2626);
+}

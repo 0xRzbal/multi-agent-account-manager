@@ -20,13 +20,22 @@ export interface ProviderInfo {
   isCustom?: boolean;
 }
 
+export type CloudSyncProvider = "webdav" | "http" | "cloudflare" | "github_gist";
+
 export interface WebDavConfig {
+  provider?: CloudSyncProvider;
   url: string;
   username: string;
   password: string;
   filename: string;
+  authHeaderName?: string;
+  authToken?: string;
+  gistId?: string;
+  slotId?: string;
   autoSyncEnabled?: boolean;
   autoPullOnStartup?: boolean;
+  autoPushOnAuth?: boolean;
+  autoPullOnResume?: boolean;
   autoPushIntervalMins?: number;
   autoIncludeProxy?: boolean;
   syncPassphrase?: string;
@@ -443,6 +452,27 @@ export interface LanSyncShareInfo {
 export interface ScanQrResult {
   content: string;
   cancelled: boolean;
+}
+
+export interface CloudSyncTestResult {
+  ok: boolean;
+  remoteUrl: string;
+  fileExists: boolean;
+  resolvedGistId?: string | null;
+  message: string;
+}
+
+export interface CloudSyncPushResult {
+  remoteUrl: string;
+  resolvedGistId?: string | null;
+  accountCount: number;
+  cookieAccountCount: number;
+  sizeBytes: number;
+}
+
+export interface CloudSyncConfigQrResult {
+  configUri: string;
+  qrSvg: string;
 }
 
 export interface WebDavTestResult {

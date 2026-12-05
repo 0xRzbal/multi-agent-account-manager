@@ -1,7 +1,7 @@
 use crate::platform::ImportedCookieSpec;
 use crate::storage::{
-  now_ms, AccountRecord, CueDirectChatRecord, CustomProviderRecord, ExternalAgentRecord,
-  GroupChatRecord, PromptTemplate,
+  now_ms, AccountRecord, CloudSyncProvider, CueDirectChatRecord, CustomProviderRecord,
+  ExternalAgentRecord, GroupChatRecord, PromptTemplate, WebDavConfig,
 };
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -43,6 +43,8 @@ pub struct SyncBundlePayload {
   pub accounts: Vec<AccountRecord>,
   #[serde(default)]
   pub account_cookies: BTreeMap<String, Vec<ImportedCookieSpec>>,
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub dot_oauth_credentials: BTreeMap<String, crate::protocol_dot::DotOAuthCredentials>,
   #[serde(default)]
   pub group_chats: Vec<GroupChatRecord>,
   #[serde(default)]
@@ -987,6 +989,841 @@ pub async fn delete_relay_drop(
   }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSyncRequestConfig {
+  #[serde(default)]
+  pub provider: CloudSyncProvider,
+  #[serde(default)]
+  pub url: String,
+  #[serde(default)]
+  pub username: String,
+  #[serde(default)]
+  pub password: String,
+  #[serde(default)]
+  pub filename: Option<String>,
+  #[serde(default)]
+  pub auth_header_name: String,
+  #[serde(default)]
+  pub auth_token: String,
+  #[serde(default)]
+  pub gist_id: String,
+  #[serde(default)]
+  pub slot_id: String,
+}
+
+impl CloudSyncRequestConfig {
+  pub fn from_webdav_config(cfg: &WebDavConfig) -> Self {
+    Self {
+      provider: cfg.provider,
+      url: cfg.url.clone(),
+      username: cfg.username.clone(),
+      password: cfg.password.clone(),
+      filename: Some(cfg.filename.clone()),
+      auth_header_name: cfg.auth_header_name.clone(),
+      auth_token: cfg.auth_token.clone(),
+      gist_id: cfg.gist_id.clone(),
+      slot_id: cfg.slot_id.clone(),
+    }
+  }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSyncTestResult {
+  pub ok: bool,
+  pub remote_url: String,
+  pub file_exists: bool,
+  pub resolved_gist_id: Option<String>,
+  pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSyncPushResult {
+  pub remote_url: String,
+  pub resolved_gist_id: Option<String>,
+  pub account_count: usize,
+  pub cookie_account_count: usize,
+  pub size_bytes: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSyncConfigQrResult {
+  pub config_uri: String,
+  pub qr_svg: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSyncSharePayload {
+  pub v: u8,
+  pub provider: CloudSyncProvider,
+  #[serde(default)]
+  pub url: String,
+  #[serde(default)]
+  pub username: String,
+  #[serde(default)]
+  pub password: String,
+  #[serde(default)]
+  pub filename: String,
+  #[serde(default)]
+  pub auth_header_name: String,
+  #[serde(default)]
+  pub auth_token: String,
+  #[serde(default)]
+  pub gist_id: String,
+  #[serde(default)]
+  pub slot_id: String,
+  pub sync_passphrase: String,
+  #[serde(default = "default_true_flag")]
+  pub auto_sync_enabled: bool,
+  #[serde(default = "default_true_flag")]
+  pub auto_pull_on_startup: bool,
+  #[serde(default = "default_true_flag")]
+  pub auto_push_on_auth: bool,
+  #[serde(default = "default_true_flag")]
+  pub auto_pull_on_resume: bool,
+  #[serde(default = "default_interval_flag")]
+  pub auto_push_interval_mins: u16,
+  #[serde(default)]
+  pub auto_include_proxy: bool,
+}
+
+fn default_true_flag() -> bool {
+  true
+}
+
+fn default_interval_flag() -> u16 {
+  10
+}
+
+pub const CLOUD_SYNC_CFG_PREFIX: &str = "maam-cloud-cfg://v1/";
+
+#[allow(dead_code)]
+pub fn is_cloud_sync_config_uri(raw: &str) -> bool {
+  raw.trim().starts_with(CLOUD_SYNC_CFG_PREFIX)
+}
+
+pub fn normalize_cloud_filename(raw: Option<&str>) -> String {
+  let clean = raw.unwrap_or("").trim().trim_matches('/');
+  if clean.is_empty() {
+    "maam-sync.maam".to_string()
+  } else {
+    clean.to_string()
+  }
+}
+
+pub fn normalize_cloud_slot_id(raw: &str) -> Result<String, String> {
+  let trimmed = raw.trim();
+  let slot = if trimmed.is_empty() { "default" } else { trimmed };
+  if slot.len() > 64
+    || !slot
+      .bytes()
+      .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+  {
+    return Err("Cloudflare 槽位名仅支持 1~64 位字母、数字、下划线或连字符".to_string());
+  }
+  Ok(slot.to_string())
+}
+
+pub fn normalize_http_sync_url(raw_url: &str, label: &str) -> Result<String, String> {
+  let trimmed = raw_url.trim();
+  if trimmed.is_empty() {
+    return Err(format!("请填写 {label} 地址"));
+  }
+  let parsed = Url::parse(trimmed).map_err(|_| format!("{label} 地址格式无效"))?;
+  let scheme = parsed.scheme().to_ascii_lowercase();
+  let host = parsed
+    .host_str()
+    .map(str::trim)
+    .filter(|h| !h.is_empty())
+    .ok_or_else(|| format!("{label} 地址缺少域名或主机"))?;
+  let allow_http = scheme == "http" && is_local_or_private_host(host);
+  if scheme != "https" && !allow_http {
+    return Err(format!("公网 {label} 仅允许使用 HTTPS 地址"));
+  }
+  if !parsed.username().is_empty() || parsed.password().is_some() {
+    return Err(format!("请将鉴权凭据填写在下方令牌栏，不要写在 {label} URL 中"));
+  }
+  Ok(parsed.as_str().to_string())
+}
+
+fn normalize_auth_header_pair(
+  raw_header_name: &str,
+  raw_token: &str,
+) -> Result<Option<(String, String)>, String> {
+  let tok = raw_token.trim();
+  if tok.is_empty() {
+    return Ok(None);
+  }
+  if tok.contains('\r') || tok.contains('\n') {
+    return Err("认证令牌包含非法换行符".to_string());
+  }
+  let header_name = {
+    let trimmed = raw_header_name.trim();
+    if trimmed.is_empty() {
+      "Authorization".to_string()
+    } else {
+      if trimmed
+        .bytes()
+        .any(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+      {
+        return Err("自定义认证头名称仅支持字母、数字、- 和 _".to_string());
+      }
+      trimmed.to_string()
+    }
+  };
+  let value = if header_name.eq_ignore_ascii_case("Authorization") && !tok.contains(' ') {
+    format!("Bearer {tok}")
+  } else {
+    tok.to_string()
+  };
+  Ok(Some((header_name, value)))
+}
+
+pub fn normalize_cloudflare_slot_target(
+  raw_url: &str,
+  raw_slot: &str,
+  raw_token: &str,
+) -> Result<(String, String, String), String> {
+  let clean_url = normalize_http_sync_url(raw_url, "Cloudflare Worker")?;
+  let mut parsed =
+    Url::parse(&clean_url).map_err(|_| "Cloudflare Worker 地址格式无效".to_string())?;
+  parsed.set_query(None);
+  parsed.set_fragment(None);
+  let base = parsed.as_str().trim_end_matches('/').to_string();
+  let slot = normalize_cloud_slot_id(raw_slot)?;
+  let tok = raw_token.trim();
+  if tok.chars().count() < 8 || tok.len() > 256 {
+    return Err("Cloudflare 同步槽位访问口令至少需要 8 个字符".to_string());
+  }
+  if tok.contains('\r') || tok.contains('\n') {
+    return Err("Cloudflare 访问口令包含非法换行符".to_string());
+  }
+  Ok((base.clone(), slot.clone(), format!("{base}/v1/cloud/{slot}")))
+}
+
+pub fn normalize_github_gist_filename(raw: Option<&str>) -> Result<String, String> {
+  let name = normalize_cloud_filename(raw);
+  if name.contains('/') || name.contains('\\') || name == "." || name == ".." {
+    return Err("GitHub Gist 文件名只能为单级文件名（如 maam-sync.maam）".to_string());
+  }
+  Ok(name)
+}
+
+pub fn normalize_github_gist_id(raw: &str) -> Result<Option<String>, String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return Ok(None);
+  }
+  let clean = if let Some(rest) = trimmed.strip_prefix("https://gist.github.com/") {
+    rest
+      .split('/')
+      .filter(|s| !s.is_empty())
+      .last()
+      .unwrap_or("")
+      .trim()
+  } else {
+    trimmed
+  };
+  if !(8..=64).contains(&clean.len()) || !clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+    return Err("GitHub Gist ID 格式无效（应为十六进制 ID，留空将在首次上传时自动创建）".to_string());
+  }
+  Ok(Some(clean.to_string()))
+}
+
+pub fn validate_cloud_sync_request_config(
+  cfg: &CloudSyncRequestConfig,
+  require_existing_gist_id: bool,
+) -> Result<(), String> {
+  match cfg.provider {
+    CloudSyncProvider::Webdav => {
+      let _ = normalize_webdav_target(&cfg.url, cfg.filename.as_deref())?;
+      Ok(())
+    }
+    CloudSyncProvider::Http => {
+      let _ = normalize_http_sync_url(&cfg.url, "HTTP 同步端点")?;
+      let _ = normalize_auth_header_pair(&cfg.auth_header_name, &cfg.auth_token)?;
+      Ok(())
+    }
+    CloudSyncProvider::Cloudflare => {
+      let _ = normalize_cloudflare_slot_target(&cfg.url, &cfg.slot_id, &cfg.auth_token)?;
+      Ok(())
+    }
+    CloudSyncProvider::GithubGist => {
+      let tok = cfg.auth_token.trim();
+      if tok.is_empty() || tok.contains('\r') || tok.contains('\n') {
+        return Err("请填写有效的 GitHub Token（需包含 gist 权限）".to_string());
+      }
+      let _ = normalize_github_gist_filename(cfg.filename.as_deref())?;
+      let gist_id = normalize_github_gist_id(&cfg.gist_id)?;
+      if require_existing_gist_id && gist_id.is_none() {
+        return Err("尚未绑定 GitHub Gist ID，请先从源设备上传或填写已有 Gist ID".to_string());
+      }
+      Ok(())
+    }
+  }
+}
+
+pub fn encode_cloud_sync_config_uri(
+  payload: &CloudSyncSharePayload,
+) -> Result<CloudSyncConfigQrResult, String> {
+  let req_cfg = CloudSyncRequestConfig {
+    provider: payload.provider,
+    url: payload.url.clone(),
+    username: payload.username.clone(),
+    password: payload.password.clone(),
+    filename: Some(payload.filename.clone()),
+    auth_header_name: payload.auth_header_name.clone(),
+    auth_token: payload.auth_token.clone(),
+    gist_id: payload.gist_id.clone(),
+    slot_id: payload.slot_id.clone(),
+  };
+  validate_cloud_sync_request_config(&req_cfg, true)?;
+  let _ = validate_sync_passphrase(&payload.sync_passphrase)?;
+  let json = serde_json::to_vec(payload).map_err(|e| format!("序列化云同步配置失败: {e}"))?;
+  let encoded = URL_SAFE_NO_PAD.encode(json);
+  let config_uri = format!("{CLOUD_SYNC_CFG_PREFIX}{encoded}");
+  let qr_svg = render_qr_svg(&config_uri)?;
+  Ok(CloudSyncConfigQrResult { config_uri, qr_svg })
+}
+
+pub fn decode_cloud_sync_config_uri(raw: &str) -> Result<CloudSyncSharePayload, String> {
+  let trimmed = raw.trim();
+  let encoded = trimmed
+    .strip_prefix(CLOUD_SYNC_CFG_PREFIX)
+    .ok_or_else(|| "云同步配置码格式无效（应以 maam-cloud-cfg://v1/ 开头）".to_string())?;
+  let bytes = URL_SAFE_NO_PAD
+    .decode(encoded.trim())
+    .map_err(|_| "云同步配置码编码损坏".to_string())?;
+  if bytes.len() > 64 * 1024 {
+    return Err("云同步配置码内容过长".to_string());
+  }
+  let mut payload: CloudSyncSharePayload =
+    serde_json::from_slice(&bytes).map_err(|_| "云同步配置码解析失败".to_string())?;
+  if payload.v != 1 {
+    return Err("不支持的云同步配置码版本".to_string());
+  }
+  payload.auto_push_interval_mins = payload.auto_push_interval_mins.clamp(1, 1440);
+  if payload.filename.trim().is_empty() {
+    payload.filename = "maam-sync.maam".to_string();
+  }
+  let req_cfg = CloudSyncRequestConfig {
+    provider: payload.provider,
+    url: payload.url.clone(),
+    username: payload.username.clone(),
+    password: payload.password.clone(),
+    filename: Some(payload.filename.clone()),
+    auth_header_name: payload.auth_header_name.clone(),
+    auth_token: payload.auth_token.clone(),
+    gist_id: payload.gist_id.clone(),
+    slot_id: payload.slot_id.clone(),
+  };
+  validate_cloud_sync_request_config(&req_cfg, true)?;
+  let _ = validate_sync_passphrase(&payload.sync_passphrase)?;
+  Ok(payload)
+}
+
+fn build_github_headers(token: &str) -> HashMap<String, String> {
+  let mut headers = HashMap::new();
+  headers.insert(
+    "Authorization".to_string(),
+    format!("Bearer {}", token.trim()),
+  );
+  headers.insert(
+    "Accept".to_string(),
+    "application/vnd.github+json".to_string(),
+  );
+  headers.insert(
+    "X-GitHub-Api-Version".to_string(),
+    "2022-11-28".to_string(),
+  );
+  headers.insert(
+    "User-Agent".to_string(),
+    "MultiAgentAccountManager/0.5".to_string(),
+  );
+  headers
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubGistFileEntry {
+  #[serde(default)]
+  content: Option<String>,
+  #[serde(default)]
+  truncated: bool,
+  #[serde(default)]
+  raw_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubGistApiResp {
+  #[serde(default)]
+  id: String,
+  #[serde(default)]
+  html_url: Option<String>,
+  #[serde(default)]
+  files: BTreeMap<String, Option<GithubGistFileEntry>>,
+}
+
+async fn cloud_http_request(
+  app: &tauri::AppHandle,
+  method: &str,
+  url: &str,
+  headers: HashMap<String, String>,
+  body: Option<String>,
+  allow_redirect: bool,
+) -> Result<(u16, String), String> {
+  #[cfg(desktop)]
+  {
+    let _ = app;
+    let policy = if allow_redirect {
+      reqwest::redirect::Policy::limited(3)
+    } else {
+      reqwest::redirect::Policy::none()
+    };
+    let client = crate::platform::new_reqwest_client_builder()
+      .user_agent("MultiAgentAccountManager/0.5")
+      .redirect(policy)
+      .connect_timeout(Duration::from_secs(15))
+      .timeout(Duration::from_secs(30))
+      .build()
+      .map_err(|e| format!("初始化云同步请求失败: {e}"))?;
+    let http_method = reqwest::Method::from_bytes(method.as_bytes())
+      .map_err(|_| "不支持的 HTTP 方法".to_string())?;
+    let mut req = client.request(http_method, url);
+    for (k, v) in headers {
+      req = req.header(&k, v);
+    }
+    if let Some(payload) = body {
+      req = req.body(payload);
+    }
+    let resp = req
+      .send()
+      .await
+      .map_err(|e| format!("连接云同步服务失败: {e}"))?;
+    let status = resp.status().as_u16();
+    let text = resp
+      .text()
+      .await
+      .map_err(|e| format!("读取云同步响应失败: {e}"))?;
+    Ok((status, text))
+  }
+  #[cfg(mobile)]
+  {
+    let _ = allow_redirect;
+    let resp = crate::platform::mobile::http_request(app, method, url, headers, body).await?;
+    Ok((resp.status, resp.body))
+  }
+}
+
+pub async fn test_cloud_sync_connection(
+  app: &tauri::AppHandle,
+  cfg: &CloudSyncRequestConfig,
+) -> Result<CloudSyncTestResult, String> {
+  match cfg.provider {
+    CloudSyncProvider::Webdav => {
+      let res = test_webdav_connection(
+        app,
+        &cfg.url,
+        &cfg.username,
+        &cfg.password,
+        cfg.filename.as_deref(),
+      )
+      .await?;
+      Ok(CloudSyncTestResult {
+        ok: res.ok,
+        remote_url: res.remote_url,
+        file_exists: res.file_exists,
+        resolved_gist_id: None,
+        message: res.message,
+      })
+    }
+    CloudSyncProvider::Http => {
+      let clean_url = normalize_http_sync_url(&cfg.url, "HTTP 同步端点")?;
+      let mut headers = HashMap::new();
+      if let Some((k, v)) = normalize_auth_header_pair(&cfg.auth_header_name, &cfg.auth_token)? {
+        headers.insert(k, v);
+      }
+      let (mut status, _) =
+        cloud_http_request(app, "HEAD", &clean_url, headers.clone(), None, false).await?;
+      if status == 405 || status == 501 {
+        status = cloud_http_request(app, "GET", &clean_url, headers, None, false)
+          .await?
+          .0;
+      }
+      match status {
+        200..=299 => Ok(CloudSyncTestResult {
+          ok: true,
+          remote_url: clean_url,
+          file_exists: true,
+          resolved_gist_id: None,
+          message: "HTTP 同步端点连接成功，已检测到远端加密备份".to_string(),
+        }),
+        404 => Ok(CloudSyncTestResult {
+          ok: true,
+          remote_url: clean_url,
+          file_exists: false,
+          resolved_gist_id: None,
+          message: "HTTP 同步端点连通（远端尚无备份，可点击上传创建）".to_string(),
+        }),
+        401 | 403 => Err("HTTP 端点认证失败（401/403），请检查认证头与令牌".to_string()),
+        _ => Err(format!("HTTP 端点测试异常（HTTP {status}）")),
+      }
+    }
+    CloudSyncProvider::Cloudflare => {
+      let (_, slot, slot_url) =
+        normalize_cloudflare_slot_target(&cfg.url, &cfg.slot_id, &cfg.auth_token)?;
+      let mut headers = HashMap::new();
+      headers.insert("X-Sync-Token".to_string(), cfg.auth_token.trim().to_string());
+      let (status, _) = cloud_http_request(app, "HEAD", &slot_url, headers, None, false).await?;
+      match status {
+        200..=299 => Ok(CloudSyncTestResult {
+          ok: true,
+          remote_url: slot_url,
+          file_exists: true,
+          resolved_gist_id: None,
+          message: format!("Cloudflare 槽位 [{slot}] 连接成功，已检测到云端备份"),
+        }),
+        404 => Ok(CloudSyncTestResult {
+          ok: true,
+          remote_url: slot_url,
+          file_exists: false,
+          resolved_gist_id: None,
+          message: format!("Cloudflare 槽位 [{slot}] 可用（尚无数据，上传后将自动绑定此口令）"),
+        }),
+        401 | 403 => Err("Cloudflare 槽位访问口令不匹配（401/403）".to_string()),
+        _ => Err(format!(
+          "Cloudflare Worker 响应异常（HTTP {status}），请确认已部署最新版 relay-worker"
+        )),
+      }
+    }
+    CloudSyncProvider::GithubGist => {
+      let tok = cfg.auth_token.trim();
+      if tok.is_empty() {
+        return Err("请填写 GitHub Token（需具备 gist 权限）".to_string());
+      }
+      let filename = normalize_github_gist_filename(cfg.filename.as_deref())?;
+      let headers = build_github_headers(tok);
+      if let Some(gid) = normalize_github_gist_id(&cfg.gist_id)? {
+        let api_url = format!("https://api.github.com/gists/{gid}");
+        let (status, body) = cloud_http_request(app, "GET", &api_url, headers, None, false).await?;
+        match status {
+          200..=299 => {
+            let parsed: GithubGistApiResp =
+              serde_json::from_str(&body).map_err(|_| "解析 GitHub Gist 信息失败".to_string())?;
+            let exists = parsed
+              .files
+              .get(&filename)
+              .and_then(|v| v.as_ref())
+              .is_some();
+            Ok(CloudSyncTestResult {
+              ok: true,
+              remote_url: parsed.html_url.unwrap_or(api_url),
+              file_exists: exists,
+              resolved_gist_id: Some(parsed.id),
+              message: if exists {
+                format!("GitHub Gist 连接成功，已检测到文件 {filename}")
+              } else {
+                format!("GitHub Gist 连接成功（尚未包含 {filename}，上传后将写入）")
+              },
+            })
+          }
+          401 | 403 => Err("GitHub Token 无效或缺少 gist 权限".to_string()),
+          404 => Err("找不到指定的 Gist ID（404），可留空以便上传时自动创建私有 Gist".to_string()),
+          _ => Err(format!("GitHub API 响应异常（HTTP {status}）")),
+        }
+      } else {
+        let (status, body) = cloud_http_request(
+          app,
+          "GET",
+          "https://api.github.com/user",
+          headers,
+          None,
+          false,
+        )
+        .await?;
+        match status {
+          200..=299 => {
+            let login = serde_json::from_str::<serde_json::Value>(&body)
+              .ok()
+              .and_then(|v| v.get("login").and_then(|l| l.as_str()).map(ToString::to_string))
+              .unwrap_or_else(|| "GitHub".to_string());
+            Ok(CloudSyncTestResult {
+              ok: true,
+              remote_url: "https://gist.github.com".to_string(),
+              file_exists: false,
+              resolved_gist_id: None,
+              message: format!("GitHub Token 验证通过（{login}），首次上传将自动创建私有 Gist"),
+            })
+          }
+          401 | 403 => Err("GitHub Token 无效或已过期".to_string()),
+          _ => Err(format!("验证 GitHub Token 失败（HTTP {status}）")),
+        }
+      }
+    }
+  }
+}
+
+pub async fn upload_cloud_sync_bundle(
+  app: &tauri::AppHandle,
+  cfg: &CloudSyncRequestConfig,
+  encrypted_json: String,
+) -> Result<(String, Option<String>), String> {
+  match cfg.provider {
+    CloudSyncProvider::Webdav => {
+      let url = upload_webdav_bundle(
+        app,
+        &cfg.url,
+        &cfg.username,
+        &cfg.password,
+        cfg.filename.as_deref(),
+        encrypted_json,
+      )
+      .await?;
+      Ok((url, None))
+    }
+    CloudSyncProvider::Http => {
+      let clean_url = normalize_http_sync_url(&cfg.url, "HTTP 同步端点")?;
+      let mut headers = HashMap::new();
+      headers.insert(
+        "Content-Type".to_string(),
+        "application/json; charset=utf-8".to_string(),
+      );
+      if let Some((k, v)) = normalize_auth_header_pair(&cfg.auth_header_name, &cfg.auth_token)? {
+        headers.insert(k, v);
+      }
+      let (status, _) =
+        cloud_http_request(app, "PUT", &clean_url, headers, Some(encrypted_json), false).await?;
+      match status {
+        200..=299 => Ok((clean_url, None)),
+        401 | 403 => Err("HTTP 端点认证失败（401/403），请检查认证头与令牌".to_string()),
+        _ => Err(format!("上传到 HTTP 端点失败（HTTP {status}）")),
+      }
+    }
+    CloudSyncProvider::Cloudflare => {
+      let (_, _, slot_url) =
+        normalize_cloudflare_slot_target(&cfg.url, &cfg.slot_id, &cfg.auth_token)?;
+      let mut headers = HashMap::new();
+      headers.insert(
+        "Content-Type".to_string(),
+        "application/json; charset=utf-8".to_string(),
+      );
+      headers.insert("X-Sync-Token".to_string(), cfg.auth_token.trim().to_string());
+      let (status, body) =
+        cloud_http_request(app, "PUT", &slot_url, headers, Some(encrypted_json), false).await?;
+      match status {
+        200..=299 => Ok((slot_url, None)),
+        401 | 403 => Err("Cloudflare 槽位访问口令不匹配（401/403）".to_string()),
+        413 => Err("同步包超过 Cloudflare Worker 大小上限".to_string()),
+        _ => Err(format!("上传到 Cloudflare 槽位失败（HTTP {status}）：{body}")),
+      }
+    }
+    CloudSyncProvider::GithubGist => {
+      let tok = cfg.auth_token.trim();
+      if tok.is_empty() {
+        return Err("请填写 GitHub Token（需具备 gist 权限）".to_string());
+      }
+      let filename = normalize_github_gist_filename(cfg.filename.as_deref())?;
+      let mut headers = build_github_headers(tok);
+      headers.insert(
+        "Content-Type".to_string(),
+        "application/json; charset=utf-8".to_string(),
+      );
+      let gist_id_opt = normalize_github_gist_id(&cfg.gist_id)?;
+      let files_obj = serde_json::json!({
+        filename: {
+          "content": encrypted_json
+        }
+      });
+      let (method, api_url, body_json) = if let Some(ref gid) = gist_id_opt {
+        (
+          "PATCH",
+          format!("https://api.github.com/gists/{gid}"),
+          serde_json::json!({ "files": files_obj }).to_string(),
+        )
+      } else {
+        (
+          "POST",
+          "https://api.github.com/gists".to_string(),
+          serde_json::json!({
+            "description": "Diehao Encrypted Cloud Sync Vault (AES-256-GCM)",
+            "public": false,
+            "files": files_obj
+          })
+          .to_string(),
+        )
+      };
+      let (status, resp_body) =
+        cloud_http_request(app, method, &api_url, headers, Some(body_json), false).await?;
+      match status {
+        200..=299 => {
+          let parsed: GithubGistApiResp = serde_json::from_str(&resp_body)
+            .map_err(|_| "解析 GitHub Gist 上传结果失败".to_string())?;
+          let remote = parsed
+            .html_url
+            .unwrap_or_else(|| format!("https://gist.github.com/{}", parsed.id));
+          Ok((remote, Some(parsed.id)))
+        }
+        401 | 403 => Err("GitHub 认证失败或缺少 gist 权限（401/403）".to_string()),
+        404 => Err("找不到指定的 Gist ID（404），请清空 Gist ID 以重新自动创建私有 Gist".to_string()),
+        _ => Err(format!("上传到 GitHub Gist 失败（HTTP {status}）")),
+      }
+    }
+  }
+}
+
+fn extract_github_gist_raw_or_content(
+  body: &str,
+  filename: &str,
+) -> Result<(Option<String>, Option<String>), String> {
+  let parsed: GithubGistApiResp =
+    serde_json::from_str(body).map_err(|_| "解析 GitHub Gist 响应失败".to_string())?;
+  let entry = parsed
+    .files
+    .get(filename)
+    .and_then(|v| v.as_ref())
+    .ok_or_else(|| format!("GitHub Gist 中尚无文件 {filename}，请先在源设备上传"))?;
+  if !entry.truncated {
+    if let Some(ref content) = entry.content {
+      let trimmed = content.trim();
+      if !trimmed.is_empty() {
+        return Ok((Some(trimmed.to_string()), None));
+      }
+    }
+  }
+  if let Some(ref raw_url) = entry.raw_url {
+    return Ok((None, Some(raw_url.clone())));
+  }
+  Err("GitHub Gist 同步文件内容为空".to_string())
+}
+
+pub fn validate_github_gist_raw_url(raw_url: &str) -> Result<String, String> {
+  let trimmed = raw_url.trim();
+  let parsed = Url::parse(trimmed).map_err(|_| "GitHub Gist raw_url 格式无效".to_string())?;
+  if !parsed.scheme().eq_ignore_ascii_case("https") {
+    return Err("GitHub Gist raw_url 仅允许 HTTPS".to_string());
+  }
+  let host = parsed
+    .host_str()
+    .map(str::trim)
+    .unwrap_or("")
+    .to_ascii_lowercase();
+  if host != "gist.githubusercontent.com" && host != "raw.githubusercontent.com" {
+    return Err("GitHub Gist raw_url 域名不在白名单内".to_string());
+  }
+  Ok(parsed.as_str().to_string())
+}
+
+pub async fn download_cloud_sync_bundle(
+  app: &tauri::AppHandle,
+  cfg: &CloudSyncRequestConfig,
+) -> Result<String, String> {
+  match cfg.provider {
+    CloudSyncProvider::Webdav => {
+      download_webdav_bundle(
+        app,
+        &cfg.url,
+        &cfg.username,
+        &cfg.password,
+        cfg.filename.as_deref(),
+      )
+      .await
+    }
+    CloudSyncProvider::Http => {
+      let clean_url = normalize_http_sync_url(&cfg.url, "HTTP 同步端点")?;
+      let mut headers = HashMap::new();
+      if let Some((k, v)) = normalize_auth_header_pair(&cfg.auth_header_name, &cfg.auth_token)? {
+        headers.insert(k, v);
+      }
+      let (status, body) = cloud_http_request(app, "GET", &clean_url, headers, None, false).await?;
+      match status {
+        200..=299 => {
+          let trimmed = body.trim().to_string();
+          if trimmed.is_empty() {
+            return Err("远端 HTTP 备份内容为空".to_string());
+          }
+          if trimmed.len() > MAX_SYNC_BODY_BYTES {
+            return Err("远端 HTTP 备份体积超出限制".to_string());
+          }
+          Ok(trimmed)
+        }
+        401 | 403 => Err("HTTP 端点认证失败（401/403）".to_string()),
+        404 => Err("远端尚无备份文件（404）".to_string()),
+        _ => Err(format!("从 HTTP 端点拉取失败（HTTP {status}）")),
+      }
+    }
+    CloudSyncProvider::Cloudflare => {
+      let (_, _, slot_url) =
+        normalize_cloudflare_slot_target(&cfg.url, &cfg.slot_id, &cfg.auth_token)?;
+      let mut headers = HashMap::new();
+      headers.insert("X-Sync-Token".to_string(), cfg.auth_token.trim().to_string());
+      let (status, body) = cloud_http_request(app, "GET", &slot_url, headers, None, false).await?;
+      match status {
+        200..=299 => {
+          let trimmed = body.trim().to_string();
+          if trimmed.is_empty() {
+            return Err("Cloudflare 槽位内容为空".to_string());
+          }
+          if trimmed.len() > MAX_SYNC_BODY_BYTES {
+            return Err("Cloudflare 槽位体积超出限制".to_string());
+          }
+          Ok(trimmed)
+        }
+        401 | 403 => Err("Cloudflare 槽位访问口令不匹配（401/403）".to_string()),
+        404 => Err("Cloudflare 槽位尚无备份文件（404）".to_string()),
+        _ => Err(format!("从 Cloudflare 槽位拉取失败（HTTP {status}）")),
+      }
+    }
+    CloudSyncProvider::GithubGist => {
+      let tok = cfg.auth_token.trim();
+      if tok.is_empty() {
+        return Err("请填写 GitHub Token".to_string());
+      }
+      let filename = normalize_github_gist_filename(cfg.filename.as_deref())?;
+      let gid = normalize_github_gist_id(&cfg.gist_id)?
+        .ok_or_else(|| "尚未绑定 GitHub Gist ID，请先在源设备上传或填写 Gist ID".to_string())?;
+      let api_url = format!("https://api.github.com/gists/{gid}");
+      let headers = build_github_headers(tok);
+      let (status, body) = cloud_http_request(app, "GET", &api_url, headers, None, false).await?;
+      match status {
+        200..=299 => {
+          let (content_opt, raw_url_opt) = extract_github_gist_raw_or_content(&body, &filename)?;
+          let text = if let Some(c) = content_opt {
+            c
+          } else if let Some(raw_url) = raw_url_opt {
+            let safe_raw_url = validate_github_gist_raw_url(&raw_url)?;
+            let mut raw_headers = HashMap::new();
+            raw_headers.insert(
+              "User-Agent".to_string(),
+              "MultiAgentAccountManager/0.5".to_string(),
+            );
+            let (raw_st, raw_body) =
+              cloud_http_request(app, "GET", &safe_raw_url, raw_headers, None, true).await?;
+            if !(200..300).contains(&raw_st) {
+              return Err(format!("读取 GitHub Gist 原文失败（HTTP {raw_st}）"));
+            }
+            raw_body.trim().to_string()
+          } else {
+            return Err("GitHub Gist 文件内容不可用".to_string());
+          };
+          if text.is_empty() {
+            return Err("GitHub Gist 备份文件为空".to_string());
+          }
+          if text.len() > MAX_SYNC_BODY_BYTES {
+            return Err("GitHub Gist 备份体积超出限制".to_string());
+          }
+          Ok(text)
+        }
+        401 | 403 => Err("GitHub Token 无效或无权读取该 Gist（401/403）".to_string()),
+        404 => Err("找不到指定的 GitHub Gist（404）".to_string()),
+        _ => Err(format!("从 GitHub Gist 拉取失败（HTTP {status}）")),
+      }
+    }
+  }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavTestResult {
@@ -1318,6 +2155,7 @@ mod tests {
         quota_percent: None,
         quota_detail: None,
         auth_state: AuthState::Authenticated,
+        auth_updated_at_ms: 0,
         cookie_expires_at_ms: None,
         cookie_session_only: false,
         lightweight_chat: false,
@@ -1325,6 +2163,7 @@ mod tests {
         active_cue_agent_uid: None,
       }],
       account_cookies: cookies,
+      dot_oauth_credentials: BTreeMap::new(),
       group_chats: Vec::new(),
       external_agents: Vec::new(),
       cue_direct_chats: Vec::new(),
@@ -1354,5 +2193,126 @@ mod tests {
 
     let err = parse_lan_target("8.8.8.8:8080", "123456").unwrap_err();
     assert!(err.contains("内网"));
+  }
+
+  #[test]
+  fn normalize_http_and_cloudflare_and_gist_validation() {
+    let s3_url = "https://bucket.example.com/sync/vault.maam?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc";
+    assert_eq!(
+      normalize_http_sync_url(s3_url, "HTTP 同步端点").unwrap(),
+      s3_url
+    );
+    assert!(normalize_http_sync_url("http://8.8.8.8/vault.maam", "HTTP 同步端点").is_err());
+    assert!(normalize_http_sync_url("http://192.168.1.20:8080/vault.maam", "HTTP 同步端点").is_ok());
+
+    let (header_k, header_v) = normalize_auth_header_pair("", "my-secret-token").unwrap().unwrap();
+    assert_eq!(header_k, "Authorization");
+    assert_eq!(header_v, "Bearer my-secret-token");
+
+    let (_, slot, cf_url) =
+      normalize_cloudflare_slot_target("https://sync.example.workers.dev/", "work_mbp", "12345678")
+        .unwrap();
+    assert_eq!(slot, "work_mbp");
+    assert_eq!(cf_url, "https://sync.example.workers.dev/v1/cloud/work_mbp");
+    assert!(normalize_cloudflare_slot_target("https://sync.example.workers.dev", "bad/slot", "12345678").is_err());
+
+    assert_eq!(
+      normalize_github_gist_id("https://gist.github.com/ldjx7/0123456789abcdef0123456789abcdef")
+        .unwrap()
+        .as_deref(),
+      Some("0123456789abcdef0123456789abcdef")
+    );
+  }
+
+  #[test]
+  fn extract_github_gist_handles_inline_and_truncated() {
+    let inline_json = r#"{
+      "id": "abc12345",
+      "files": {
+        "maam-sync.maam": {
+          "content": "{\"magic\":\"MAAM_SYNC\"}",
+          "truncated": false,
+          "raw_url": "https://gist.githubusercontent.com/u/abc12345/raw/maam-sync.maam"
+        }
+      }
+    }"#;
+    let (c1, r1) = extract_github_gist_raw_or_content(inline_json, "maam-sync.maam").unwrap();
+    assert!(c1.unwrap().contains("MAAM_SYNC"));
+    assert!(r1.is_none());
+
+    let trunc_json = r#"{
+      "id": "abc12345",
+      "files": {
+        "maam-sync.maam": {
+          "content": "partial",
+          "truncated": true,
+          "raw_url": "https://gist.githubusercontent.com/u/abc12345/raw/maam-sync.maam"
+        }
+      }
+    }"#;
+    let (c2, r2) = extract_github_gist_raw_or_content(trunc_json, "maam-sync.maam").unwrap();
+    assert!(c2.is_none());
+    assert_eq!(
+      r2.as_deref(),
+      Some("https://gist.githubusercontent.com/u/abc12345/raw/maam-sync.maam")
+    );
+  }
+
+  #[test]
+  fn cloud_sync_config_uri_roundtrip() {
+    let payload = CloudSyncSharePayload {
+      v: 1,
+      provider: CloudSyncProvider::Cloudflare,
+      url: "https://my-sync.example.workers.dev".to_string(),
+      username: String::new(),
+      password: String::new(),
+      filename: "maam-sync.maam".to_string(),
+      auth_header_name: String::new(),
+      auth_token: "slot-token-9988".to_string(),
+      gist_id: String::new(),
+      slot_id: "mac-mini".to_string(),
+      sync_passphrase: "my-e2ee-passphrase".to_string(),
+      auto_sync_enabled: true,
+      auto_pull_on_startup: true,
+      auto_push_on_auth: true,
+      auto_pull_on_resume: true,
+      auto_push_interval_mins: 5,
+      auto_include_proxy: false,
+    };
+    let qr = encode_cloud_sync_config_uri(&payload).expect("encode cfg");
+    assert!(is_cloud_sync_config_uri(&qr.config_uri));
+    assert!(qr.qr_svg.contains("<svg"));
+    let decoded = decode_cloud_sync_config_uri(&qr.config_uri).expect("decode cfg");
+    assert_eq!(decoded.provider, CloudSyncProvider::Cloudflare);
+    assert_eq!(decoded.slot_id, "mac-mini");
+    assert_eq!(decoded.auth_token, "slot-token-9988");
+    assert_eq!(decoded.sync_passphrase, "my-e2ee-passphrase");
+
+    let mut gist_payload = payload.clone();
+    gist_payload.provider = CloudSyncProvider::GithubGist;
+    gist_payload.url = String::new();
+    gist_payload.auth_token = "ghp_test_token_123456".to_string();
+    gist_payload.gist_id = String::new();
+    assert!(encode_cloud_sync_config_uri(&gist_payload).is_err());
+
+    gist_payload.gist_id = "0123456789abcdef".to_string();
+    let gist_qr = encode_cloud_sync_config_uri(&gist_payload).expect("encode gist cfg");
+    let gist_decoded = decode_cloud_sync_config_uri(&gist_qr.config_uri).expect("decode gist cfg");
+    assert_eq!(gist_decoded.provider, CloudSyncProvider::GithubGist);
+    assert_eq!(gist_decoded.gist_id, "0123456789abcdef");
+  }
+
+  #[test]
+  fn github_gist_raw_url_whitelist_rejects_untrusted_hosts() {
+    assert!(validate_github_gist_raw_url(
+      "https://gist.githubusercontent.com/u/id/raw/maam-sync.maam"
+    )
+    .is_ok());
+    assert!(validate_github_gist_raw_url(
+      "https://raw.githubusercontent.com/u/id/raw/maam-sync.maam"
+    )
+    .is_ok());
+    assert!(validate_github_gist_raw_url("http://gist.githubusercontent.com/a").is_err());
+    assert!(validate_github_gist_raw_url("https://evil.example.com/raw").is_err());
   }
 }

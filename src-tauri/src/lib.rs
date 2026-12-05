@@ -25,6 +25,7 @@ use storage::{
   SubscriptionNode,
 };
 use sync_bundle::{
+  CloudSyncConfigQrResult, CloudSyncPushResult, CloudSyncRequestConfig, CloudSyncTestResult,
   ExportSyncBundleResponse, LanSyncShareInfo, WebDavPushResult, WebDavTestResult,
 };
 #[cfg(desktop)]
@@ -1111,6 +1112,86 @@ async fn delete_custom_provider(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
+async fn update_cloud_sync_config(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  config: CloudSyncRequestConfig,
+  sync_passphrase: String,
+  auto_sync_enabled: bool,
+  auto_pull_on_startup: bool,
+  auto_push_on_auth: bool,
+  auto_pull_on_resume: bool,
+  auto_push_interval_mins: u16,
+  auto_include_proxy: bool,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以配置云端自动同步".to_string());
+  }
+  mgr
+    .update_cloud_sync_config(
+      &app,
+      config,
+      &sync_passphrase,
+      auto_sync_enabled,
+      auto_pull_on_startup,
+      auto_push_on_auth,
+      auto_pull_on_resume,
+      auto_push_interval_mins,
+      auto_include_proxy,
+    )
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn export_cloud_sync_config_qr(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  config: CloudSyncRequestConfig,
+  sync_passphrase: String,
+  auto_sync_enabled: bool,
+  auto_pull_on_startup: bool,
+  auto_push_on_auth: bool,
+  auto_pull_on_resume: bool,
+  auto_push_interval_mins: u16,
+  auto_include_proxy: bool,
+) -> Result<CloudSyncConfigQrResult, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以生成云同步配置码".to_string());
+  }
+  mgr
+    .export_cloud_sync_config_qr(
+      config,
+      sync_passphrase,
+      auto_sync_enabled,
+      auto_pull_on_startup,
+      auto_push_on_auth,
+      auto_pull_on_resume,
+      auto_push_interval_mins,
+      auto_include_proxy,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn import_cloud_sync_config_uri(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  config_uri: String,
+  pull_now: Option<bool>,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以导入云同步配置码".to_string());
+  }
+  mgr
+    .import_cloud_sync_config_uri(&app, config_uri, pull_now.unwrap_or(true))
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn update_webdav_auto_sync(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -1266,6 +1347,60 @@ async fn scan_sync_qr_code(
     return Err("仅账号管理页可以调用扫码同步".to_string());
   }
   mgr.scan_sync_qr_code(&app).await
+}
+
+#[tauri::command]
+async fn test_cloud_sync(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  config: CloudSyncRequestConfig,
+) -> Result<CloudSyncTestResult, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以测试云端同步".to_string());
+  }
+  mgr.test_cloud_sync(&app, config).await
+}
+
+#[tauri::command]
+async fn push_cloud_sync(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  config: CloudSyncRequestConfig,
+  passphrase: String,
+  include_proxy: Option<bool>,
+  account_keys: Option<Vec<String>>,
+) -> Result<CloudSyncPushResult, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以上传云端同步".to_string());
+  }
+  mgr
+    .push_cloud_sync(
+      &app,
+      config,
+      passphrase,
+      include_proxy.unwrap_or(false),
+      account_keys,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn pull_cloud_sync(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  config: CloudSyncRequestConfig,
+  passphrase: String,
+  include_proxy: Option<bool>,
+) -> Result<ImportSyncBundleResponse, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以拉取云端同步".to_string());
+  }
+  mgr
+    .pull_cloud_sync(&app, config, passphrase, include_proxy.unwrap_or(false))
+    .await
 }
 
 #[tauri::command]
@@ -1843,6 +1978,7 @@ pub fn run() {
               let mgr_inner = Arc::clone(&mgr_for_resize);
               tauri::async_runtime::spawn(async move {
                 mgr_inner.trigger_silent_sync(&app_inner, false).await;
+                mgr_inner.trigger_cloud_pull_on_resume(&app_inner, 60_000);
               });
             }
           }
@@ -1870,8 +2006,13 @@ pub fn run() {
         .build()?;
         #[cfg(target_os = "ios")]
         let _ = mobile_wv.set_zoom(session_mgr.ui_zoom_factor());
-        #[cfg(target_os = "android")]
-        let _ = mobile_wv;
+        let app_for_mobile = app.handle().clone();
+        let mgr_for_mobile = Arc::clone(&session_mgr);
+        mobile_wv.on_window_event(move |event| {
+          if let tauri::WindowEvent::Focused(true) = event {
+            mgr_for_mobile.trigger_cloud_pull_on_resume(&app_for_mobile, 60_000);
+          }
+        });
       }
 
       {
@@ -1988,6 +2129,9 @@ pub fn run() {
       add_custom_provider,
       delete_custom_provider,
       update_webdav_auto_sync,
+      update_cloud_sync_config,
+      export_cloud_sync_config_qr,
+      import_cloud_sync_config_uri,
       select_group_chat,
       create_group_chat,
       update_group_chat,
@@ -2021,6 +2165,9 @@ pub fn run() {
       test_webdav_sync,
       push_webdav_sync,
       pull_webdav_sync,
+      test_cloud_sync,
+      push_cloud_sync,
+      pull_cloud_sync,
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")
@@ -2040,7 +2187,13 @@ pub fn run() {
           let _ = win.set_focus();
         }
       }
-      #[cfg(not(target_os = "macos"))]
+      #[cfg(mobile)]
+      if let tauri::RunEvent::Resumed = event {
+        if let Some(mgr) = app_handle.try_state::<Arc<SessionManager>>() {
+          mgr.trigger_cloud_pull_on_resume(app_handle, 60_000);
+        }
+      }
+      #[cfg(all(not(target_os = "macos"), not(mobile)))]
       let _ = app_handle;
     });
 }

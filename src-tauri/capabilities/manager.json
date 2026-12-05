@@ -78,6 +78,9 @@
     "allow-add-custom-provider",
     "allow-delete-custom-provider",
     "allow-update-webdav-auto-sync",
+    "allow-update-cloud-sync-config",
+    "allow-export-cloud-sync-config-qr",
+    "allow-import-cloud-sync-config-uri",
     "allow-select-group-chat",
     "allow-create-group-chat",
     "allow-update-group-chat",
@@ -110,6 +113,9 @@
     "allow-scan-sync-qr-code",
     "allow-test-webdav-sync",
     "allow-push-webdav-sync",
-    "allow-pull-webdav-sync"
+    "allow-pull-webdav-sync",
+    "allow-test-cloud-sync",
+    "allow-push-cloud-sync",
+    "allow-pull-cloud-sync"
   ]
 }
