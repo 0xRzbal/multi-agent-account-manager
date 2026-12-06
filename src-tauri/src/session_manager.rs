@@ -412,7 +412,7 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
     const BAD_EMAIL_RE = /^(?:support|privacy|help|legal|press|noreply|no-reply|info|security|contact|abuse|feedback|sales|terms|hello|team|admin|postmaster|notifications)@/i;
     const EMAIL_STRICT_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     const PROVIDER_EMAIL_RE = /@(?:[a-z0-9-]+\.)?(?:muse\.ai|hark\.com|meta\.com|facebook\.com)$/i;
-    const BAD_NAME_RE = /^(?:Meta|Muse|Hark|Button|Settings|Profile|Account|User|Avatar|Loading|Unknown|Hatch|Home|Chat|New Chat|Log in|Sign up|待登录账号|已登录账号|通用|设置)$/i;
+    const BAD_NAME_RE = /^(?:Meta|Muse|Hark|Button|Settings|Profile|Account|User|Avatar|Loading|Unknown|Hatch|Home|Chat|New Chat|Log in|Sign up|Pending sign-in|Signed-in account|通用|设置)$/i;
     const isGoodEmail = (s) => {
       if (typeof s !== 'string') return false;
       const clean = s.trim().toLowerCase();
@@ -2040,7 +2040,7 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
           window.__maamNextFLen = nfLen;
           const nfEmails = [];
           let nfName = window.__maamNextFName || '';
-          const badNameRe = /^(?:Meta|Muse|Hark|Button|Settings|Profile|Account|User|Avatar|Loading|Unknown|Hatch|Home|Chat|New Chat|Log in|Sign up|待登录账号|已登录账号|通用|设置)$/i;
+          const badNameRe = /^(?:Meta|Muse|Hark|Button|Settings|Profile|Account|User|Avatar|Loading|Unknown|Hatch|Home|Chat|New Chat|Log in|Sign up|Pending sign-in|Signed-in account|通用|设置)$/i;
           const keyedEmailRe = /\\?"(?:email|user_email|userEmail|contact_email|contactEmail|primary_email|primaryEmail|email_address|emailAddress|billing_email|billingEmail|customer_email|customerEmail|login_email|loginEmail|account_email|accountEmail|verified_email|verifiedEmail|display_label|displayLabel|contact_point|contactPoint)\\?"\s*:\s*\\?"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\\?"/g;
           const keyedNameRe = /\\?"(?:display_name|displayName|full_name|fullName|preferred_username)\\?"\s*:\s*\\?"([^"\\]{2,60})\\?"/g;
           for (let i = 0; i < nfLen; i++) {
@@ -6400,7 +6400,7 @@ impl SessionManager {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     let trimmed = raw_alias.trim();
     let (alias, auto_alias) = if trimmed.is_empty() {
-      ("待登录账号".to_string(), true)
+      ("Pending sign-in".to_string(), true)
     } else {
       (trimmed.to_string(), false)
     };
@@ -19511,7 +19511,7 @@ impl SessionManager {
                   if !probe.display_name.is_empty() {
                     Some(probe.display_name)
                   } else if consecutive_auth_ticks >= 3 {
-                    Some("已登录账号".to_string())
+                    Some("Signed-in account".to_string())
                   } else {
                     None
                   }
@@ -19869,7 +19869,7 @@ impl SessionManager {
       .iter_mut()
       .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)?;
 
-    let revert_placeholder = target.auto_alias && target.alias == "已登录账号";
+    let revert_placeholder = target.auto_alias && target.alias == "Signed-in account";
     let store_changed = revert_placeholder
       || !(target.auth_state == AuthState::LoggedOut
         && target.quota_detail.is_none()
@@ -19885,7 +19885,7 @@ impl SessionManager {
     if store_changed {
       target.auth_state = AuthState::LoggedOut;
       if revert_placeholder {
-        target.alias = "待登录账号".to_string();
+        target.alias = "Pending sign-in".to_string();
       }
       target.quota_detail = None;
       target.quota_text = None;
@@ -20107,8 +20107,8 @@ impl SessionManager {
       } else if let Some(raw_soft) = soft_identity_opt {
         let cleaned = raw_soft.trim();
         if !cleaned.is_empty() && cleaned.len() <= 80 {
-          let should_apply_soft = target.alias == "待登录账号"
-            || (cleaned != "已登录账号" && target.alias != cleaned);
+          let should_apply_soft = target.alias == "Pending sign-in"
+            || (cleaned != "Signed-in account" && target.alias != cleaned);
           if should_apply_soft {
             target.alias = cleaned.to_string();
             alias_updated = Some(cleaned.to_string());
@@ -26098,7 +26098,7 @@ mod tests {
     let mut acc = make_test_account(
       ProviderId::muse(),
       "00000000-0000-4000-8000-000000000903",
-      "待登录账号",
+      "Pending sign-in",
     );
     acc.auto_alias = true;
     acc.auth_state = AuthState::Unknown;
@@ -26156,13 +26156,13 @@ mod tests {
       });
     }
 
-    // 1. Soft fallback updates alias to "已登录账号" while keeping auto_alias = true.
+    // 1. Soft fallback updates alias to "Signed-in account" while keeping auto_alias = true.
     let (snap1, became_auth1, _, _, _) = SessionManager::apply_detected_metadata_locked(
       &mut locked,
       &key,
       vid,
       None,
-      Some("已登录账号".to_string()),
+      Some("Signed-in account".to_string()),
       None,
       None,
       None,
@@ -26170,10 +26170,10 @@ mod tests {
     );
     assert!(became_auth1);
     assert!(snap1.is_some());
-    assert_eq!(locked.store.accounts[0].alias, "已登录账号");
+    assert_eq!(locked.store.accounts[0].alias, "Signed-in account");
     assert!(locked.store.accounts[0].auto_alias);
 
-    // 2. Display name replaces generic "已登录账号" while still keeping auto_alias = true.
+    // 2. Display name replaces generic "Signed-in account" while still keeping auto_alias = true.
     let (snap2, _, _, _, _) = SessionManager::apply_detected_metadata_locked(
       &mut locked,
       &key,
@@ -26205,14 +26205,14 @@ mod tests {
     assert_eq!(locked.store.accounts[0].alias, "alice@gmail.com");
     assert!(!locked.store.accounts[0].auto_alias);
 
-    // 4. Logout on a soft-fallback placeholder reverts "已登录账号" -> "待登录账号".
-    locked.store.accounts[0].alias = "已登录账号".to_string();
+    // 4. Logout on a soft-fallback placeholder reverts "Signed-in account" -> "Pending sign-in".
+    locked.store.accounts[0].alias = "Signed-in account".to_string();
     locked.store.accounts[0].auto_alias = true;
     let snap_out = SessionManager::apply_logged_out_state_locked(&mut locked, &key, vid)
       .expect("logout should emit snapshot");
     let out_acc = &snap_out.accounts[0];
     assert_eq!(out_acc.auth_state, AuthState::LoggedOut);
-    assert_eq!(out_acc.alias, "待登录账号");
+    assert_eq!(out_acc.alias, "Pending sign-in");
     assert!(out_acc.auto_alias);
 
     drop(locked);
