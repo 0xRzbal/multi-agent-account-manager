@@ -1148,12 +1148,12 @@ class AccountWebActivity : AppCompatActivity() {
         // Standby on Messages: when app leaves foreground and no reply is
         // generating, close account page back to the list.
         uiHandler.postDelayed({
-            if (!isFinishing && !wasGenerating &&
+            if (!isFinishing && !isChangingConfigurations &&
                 !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
                 returnToAccountList()
             }
-        }, 1500L)
+        }, 500L)
     }
 
     override fun onDestroy() {
