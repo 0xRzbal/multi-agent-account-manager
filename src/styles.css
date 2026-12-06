@@ -10698,3 +10698,16 @@ body { background: var(--stage-bg); }
   border-radius: 14px !important; overflow: hidden; background: transparent !important;
 }
 .wx-mobile .wx-mob-chat-row .wx-chat-avatar img { border-radius: 14px !important; }
+
+/* Sync rounded cards + kill leftover WeChat green */
+.wx-mobile .mobile-im-scroll { background: var(--wx-mob-bg) !important; }
+.wx-mobile .wx-mob-chat-row {
+  border-radius: 24px !important;
+  clip-path: inset(0 round 24px);
+}
+.wx-mobile .wx-presence-dot,
+.wx-mobile .wx-quota-fill,
+.wx-mobile .quota-fill,
+.wx-mobile .wx-chat-quota-fill { background: #0a84ff !important; }
+.wx-mobile .mini-quota-fill { background: #0a84ff !important; }
+.wx-mobile .wx-presence-dot.online { background: #0a84ff !important; }
