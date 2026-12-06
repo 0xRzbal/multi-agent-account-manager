@@ -1574,6 +1574,11 @@ class AccountWebActivity : AppCompatActivity() {
                     if (view === mainWebView && currentSpec === spec && request.isForMainFrame) {
                         mainLoadFailed = true
                         committedAuthority = null
+                        // Proxy tunnel dead: drop override and reload direct once.
+                        if (proxyOverrideApplied) {
+                            clearAndroidProxyOverride()
+                            uiHandler.postDelayed({ view.reload() }, 800L)
+                        }
                     }
                 }
 
