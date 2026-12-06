@@ -734,7 +734,9 @@ class AccountWebActivity : AppCompatActivity() {
                   for (const inp of loginInputs) {
                     if (inp.disabled || inp.readOnly) continue;
                     const r = inp.getBoundingClientRect();
-                    if (r.width > 20 && r.height > 15) return true;
+                    if (r.width > 20 && r.height > 15 &&
+                        r.bottom > 0 && r.right > 0 &&
+                        r.top < window.innerHeight && r.left < window.innerWidth) return true;
                   }
                   return false;
                 };
@@ -2126,8 +2128,20 @@ class AccountWebActivity : AppCompatActivity() {
                                 uiHandler.postDelayed(this, 350L)
                             } else if (consecutiveLoggedOut >= 2 && !loggedOutReported) {
                                 probeAwaitingConfirm = false
-                                loggedOutReported = true
-                                AccountSessionCoordinator.emitSessionLoggedOut(spec)
+                                val curPath = runCatching {
+                                    Uri.parse(mainWebView?.url.orEmpty()).path?.lowercase().orEmpty()
+                                }.getOrDefault("")
+                                val onLoginUrl = curPath.contains("login") ||
+                                    curPath.contains("signin") || curPath.contains("/auth")
+                                if (spec.providerId == "hark" && !onLoginUrl) {
+                                    // Today keeps its sign-in form in the DOM on
+                                    // signed-in pages; DOM suspicion is not proof
+                                    // of logout. Only a login URL is.
+                                    consecutiveLoggedOut = 0
+                                } else {
+                                    loggedOutReported = true
+                                    AccountSessionCoordinator.emitSessionLoggedOut(spec)
+                                }
                             } else {
                                 probeAwaitingConfirm = false
                             }
