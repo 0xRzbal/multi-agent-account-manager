@@ -25,7 +25,7 @@ const manifestPath = new URL("../src-tauri/gen/android/app/src/main/AndroidManif
 try {
   const manifest = readFileSync(manifestPath, "utf8");
   const patched = manifest.replace(
-    /(<activity[^>]*android:name="\.MainActivity"[^>]*?)(\s*\/?>)/,
+    /(<activity[^>]*android:name="[^"]*MainActivity"[^>]*?)(\s*\/?>)/,
     (match, opening, closing) =>
       opening.includes("clearTaskOnLaunch")
         ? match

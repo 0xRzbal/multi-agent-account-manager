@@ -10680,3 +10680,21 @@ body { background: var(--stage-bg); }
 :root[data-theme="dark"] .wx-mobile .wx-chat-row { box-shadow: none; }
 .wx-mobile .wx-chat-avatar, .wx-mobile .wx-chat-avatar img { border-radius: 14px; }
 .wx-mobile .wx-chat-name { font-size: 16px; font-weight: 700; }
+
+/* Header size fix + rounded account cards (force) */
+.wx-mobile .wx-mob-header { height: 48px !important; padding: 4px 16px 0 !important; }
+.wx-mobile .wx-mob-header .mobile-im-title { font-size: 20px !important; font-weight: 700 !important; }
+.wx-mobile .mobile-im-scroll { padding: 4px 16px 110px !important; }
+.wx-mobile .wx-mob-chat-row {
+  border-radius: 20px !important;
+  margin: 0 0 10px !important;
+  padding: 14px 16px !important;
+  background: var(--wx-mob-surface) !important;
+  overflow: hidden;
+}
+.wx-mobile .wx-mob-chat-row.active { background: var(--wx-mob-surface) !important; }
+.wx-mobile .wx-mob-chat-row + .wx-mob-chat-row::after { display: none !important; }
+.wx-mobile .wx-mob-chat-row .wx-chat-avatar {
+  border-radius: 14px !important; overflow: hidden; background: transparent !important;
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-avatar img { border-radius: 14px !important; }
