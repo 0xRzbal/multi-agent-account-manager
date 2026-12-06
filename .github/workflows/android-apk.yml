@@ -54,19 +54,18 @@ jobs:
           fi
       - name: Sign release APK
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           umask 077
-          : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing release keystore password}"
           keystore="$RUNNER_TEMP/android-release.p12"
           trap 'rm -f "$keystore"' EXIT
-          printf %s "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -in .github/signing/multi-agent.p12.enc -out "$keystore" \
+            -pass env:ANDROID_KEYSTORE_PASSWORD
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign \
-            --ks "$keystore" --ks-type PKCS12 --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --ks "$keystore" --ks-type PKCS12 --ks-key-alias multi-agent \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out "$RUNNER_TEMP/multi-agent.apk" \
             src-tauri/gen/android/app/build/outputs/apk/universal/release/*-unsigned.apk
       - name: Verify APK signature
