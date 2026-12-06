@@ -325,6 +325,10 @@ export function tBackend(source: string): string {
     .trim()
     .replace(/^[:\-–—/]+|[:\-–—/]+$/g, "")
     .trim();
+  if (/额度|上限|限额|配额/.test(trimmed)) return "Quota limit reached for this account";
+  if (/审批|批准|授权/.test(trimmed)) return "Waiting for approval in the account";
+  if (/登录|会话|过期|失效/.test(trimmed)) return "Session expired — sign in again";
+  if (/网络|连接|超时/.test(trimmed)) return "Network error — try again";
   const meaningful = /[A-Za-z]{3,}|\d{3,}/.test(ascii);
   if (/失败|错误|异常|无法|拒绝|失效|超时|不存在|未找到|不支持/.test(trimmed)) {
     return meaningful ? `Operation failed: ${ascii}` : "Operation failed";
