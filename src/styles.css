@@ -10587,3 +10587,6 @@ body { background: var(--stage-bg); }
 }
 .wx-mobile .wx-mob-group-title { font-size: 17px !important; font-weight: 700 !important; }
 .wx-mobile .group-count-pill { border-radius: 999px !important; }
+
+/* Front page: search only, no header */
+.wx-mobile .wx-mob-search-bar { margin-top: calc(10px + env(safe-area-inset-top)) !important; }

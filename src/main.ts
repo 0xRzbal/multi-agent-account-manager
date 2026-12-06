@@ -6402,12 +6402,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       : `<div class="im-chat-list wx-mob-chat-list">${entries.map((e) => e.html).join("")}${mobHitsHtml}</div>`;
 
   return `
-    <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("Messages")}</div>
-      <div class="mobile-im-header-actions">
-      </div>
-      ${renderMobileQuickMenu(state)}
-    </div>
+    ${renderMobileQuickMenu(state)}
     <div class="mobile-search-bar wx-mob-search-bar">
       <span class="mobile-search-icon">${ICON_SEARCH}</span>
       <input id="mobile-messages-search" class="mobile-search-input" type="search" placeholder="${tHtml("Search conversations, accounts, or groups")}" value="${escapeHtml(mobileMessagesQuery)}" />
