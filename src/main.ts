@@ -1004,6 +1004,24 @@ applyTheme();
 // Haptic feedback + pull-to-refresh + swipe-to-pin (mobile)
 document.addEventListener("click", (ev) => {
   const el = ev.target as HTMLElement;
+  if (el.closest("#group-attach-btn")) {
+    document.querySelector<HTMLInputElement>("#group-file-input")?.click();
+  }
+}, true);
+document.addEventListener("change", async (ev) => {
+  const input = ev.target as HTMLInputElement;
+  if (input.id !== "group-file-input" || !input.files?.length) return;
+  const ta = document.querySelector<HTMLTextAreaElement>("#group-chat-input");
+  if (!ta) return;
+  for (const f of Array.from(input.files).slice(0, 3)) {
+    const text = (await f.text()).slice(0, 60000);
+    ta.value += `${ta.value ? "\n\n" : ""}[File: ${f.name}]\n\`\`\`\n${text}\n\`\`\``;
+  }
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  navigator.vibrate?.(10);
+});
+document.addEventListener("click", (ev) => {
+  const el = ev.target as HTMLElement;
   if (el.closest(".wx-mob-chat-row, .wx-mob-tab, .me-cell, .filter-chip")) {
     navigator.vibrate?.(10);
   }
@@ -8863,6 +8881,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <div class="group-input-row">
             <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt shortcuts (type / to open)")}">${ICON_TEMPLATE}</button>
+            <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="Attach a text or code file">+</button>
+            <input id="group-file-input" type="file" accept=".txt,.md,.json,.yaml,.yml,.toml,.xml,.csv,.log,.ts,.tsx,.js,.jsx,.rs,.py,.go,.java,.kt,.swift,.c,.cpp,.h,.css,.html,.sql,.sh" multiple hidden />
             <textarea
               id="group-chat-input"
               class="group-chat-input"
