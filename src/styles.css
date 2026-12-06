@@ -10764,3 +10764,14 @@ body { background: var(--stage-bg); }
   border-radius: 0 !important;
   object-fit: contain !important;
 }
+
+/* Scroll clearance above floating bottom nav */
+.wx-mobile .mobile-im-scroll {
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0 !important;
+}
+.wx-mobile .qq-group-list,
+.wx-mobile .me-scroll-content {
+  padding-bottom: 130px !important;
+}
