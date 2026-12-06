@@ -1450,7 +1450,7 @@ class AccountWebActivity : AppCompatActivity() {
                 spec.switchSeq,
                 spec.viewInstanceId,
                 AccountSessionLanguage.text(
-                    "设备系统 WebView 不支持 MULTI_PROFILE",
+                    "System WebView does not support MULTI_PROFILE",
                     "System WebView does not support MULTI_PROFILE",
                 ),
             )
@@ -1472,7 +1472,7 @@ class AccountWebActivity : AppCompatActivity() {
                     spec.switchSeq,
                     spec.viewInstanceId,
                     AccountSessionLanguage.text(
-                        "Android WebView Profile 核对不匹配，已阻止加载",
+                        "Android WebView profile mismatch; loading blocked",
                         "Android WebView profile verification failed",
                     ),
                 )
@@ -1551,7 +1551,7 @@ class AccountWebActivity : AppCompatActivity() {
                             spec.switchSeq,
                             spec.viewInstanceId,
                             AccountSessionLanguage.text(
-                                "顶层页面来源或资料归属核验未通过，已回退管理页",
+                                "Page origin verification failed; returned to the manager",
                                 "Top-level page origin or profile ownership check failed",
                             ),
                         )
@@ -1581,7 +1581,7 @@ class AccountWebActivity : AppCompatActivity() {
                             spec.switchSeq,
                             spec.viewInstanceId,
                             AccountSessionLanguage.text(
-                                "账号页面已被系统回收，请重新打开",
+                                "Account page was reclaimed by the system. Please reopen it",
                                 "Account page was reclaimed by the system. Please reopen.",
                             ),
                         )
@@ -1703,7 +1703,7 @@ class AccountWebActivity : AppCompatActivity() {
                 spec.switchSeq,
                 spec.viewInstanceId,
                 AccountSessionLanguage.text(
-                    "打开 Android WebView 会话失败: $detail",
+                    "Failed to open Android WebView session: $detail",
                     "Failed to open Android WebView session: $detail",
                 ),
             )
@@ -2254,7 +2254,7 @@ class AccountWebActivity : AppCompatActivity() {
                 spec.switchSeq,
                 spec.viewInstanceId,
                 AccountSessionLanguage.text(
-                    "Google OAuth 按政策需使用系统浏览器，请使用邮箱/手机号登录，或在账号设置中通过「导入 Cookie」载入登录态",
+                    "Google OAuth requires the system browser. Sign in with email/phone, or import cookies in account settings",
                     "Google OAuth requires the system browser. Sign in with email/phone or import cookies in Account Settings.",
                 ),
                 raw,
@@ -2900,7 +2900,7 @@ class AccountWebActivity : AppCompatActivity() {
             if (runCatching { startActivity(generic) }.isFailure) {
                 showDownloadStatus(
                     text = AccountSessionLanguage.text(
-                        "暂无可直接打开此格式的应用，请点「下载目录」查看",
+                        "No app can open this format directly. Check Downloads",
                         "No app can open this file type. Find it in Downloads.",
                     ),
                     canOpen = false,

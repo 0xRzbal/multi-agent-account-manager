@@ -6,12 +6,7 @@ import WebKit
 
 enum AccountSessionLanguage {
   private static let prefKey = "maam_ui_english"
-  static var english: Bool = {
-    if UserDefaults.standard.object(forKey: prefKey) != nil {
-      return UserDefaults.standard.bool(forKey: prefKey)
-    }
-    return Locale.preferredLanguages.first?.hasPrefix("zh") != true
-  }()
+  static var english: Bool = true
 
   static func setEnglish(_ value: Bool) {
     self.english = value
