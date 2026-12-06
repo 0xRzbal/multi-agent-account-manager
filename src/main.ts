@@ -6403,7 +6403,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("AI Account Manager")}</div>
+      <div class="mobile-im-title">${tHtml("Messages")}</div>
       <div class="mobile-im-header-actions">
       </div>
       ${renderMobileQuickMenu(state)}
