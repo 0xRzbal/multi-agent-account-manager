@@ -13,7 +13,6 @@ mod singbox_sidecar;
 mod site_adapters;
 mod storage;
 mod sync_bundle;
-mod updater;
 
 use platform::ProxyTestResult;
 use session_manager::{
@@ -32,7 +31,6 @@ use sync_bundle::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
-use updater::{InstallUpdateOutcome, InstallUpdateRequest, UpdateCheckResult};
 
 #[cfg(desktop)]
 static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -1733,26 +1731,20 @@ async fn reset_site_adapter_overrides(
 }
 
 #[tauri::command]
-async fn check_for_updates(_app: AppHandle) -> Result<UpdateCheckResult, String> {
-  Err("Updates are disabled in this fork".to_string())
-}
-
-#[tauri::command]
-async fn download_and_install_update(
-  app: AppHandle,
-  request: InstallUpdateRequest,
-) -> Result<InstallUpdateOutcome, String> {
-  { let _ = (&app, &request); Err("Updates are disabled in this fork".to_string()) }
-}
-
-#[tauri::command]
 async fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
-  updater::open_external_url(&app, &url).await
-}
-
-#[tauri::command]
-async fn get_community_qr(force: Option<bool>) -> Result<updater::CommunityQrInfo, String> {
-  updater::fetch_community_qr(force.unwrap_or(false)).await
+  let parsed = url::Url::parse(url.trim()).map_err(|_| "Invalid URL".to_string())?;
+  if parsed.scheme() != "https" {
+    return Err("Only HTTPS links can be opened".to_string());
+  }
+  #[cfg(desktop)]
+  {
+    let _ = app;
+    crate::platform::open_external_browser(parsed.as_str())
+  }
+  #[cfg(mobile)]
+  {
+    crate::platform::mobile::open_external_url(&app, parsed.as_str()).await
+  }
 }
 
 #[tauri::command]
@@ -2149,9 +2141,6 @@ pub fn run() {
       get_site_adapters,
       save_site_adapter_overrides,
       reset_site_adapter_overrides,
-      check_for_updates,
-      download_and_install_update,
-      get_community_qr,
       window_control,
       open_external_url,
       export_sync_bundle,

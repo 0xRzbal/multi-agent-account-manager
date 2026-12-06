@@ -30,7 +30,7 @@ pub const MAX_SYNC_BODY_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_RELAY_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const OFFICIAL_RELAY_URL: &str = match option_env!("MAAM_RELAY_URL") {
   Some(v) => v,
-  None => "https://sync.ldjx7.qzz.io",
+  None => "",
 };
 type _HmacCheck = Hmac<Sha256>;
 

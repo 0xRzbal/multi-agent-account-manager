@@ -380,32 +380,6 @@ export interface ManagerSnapshot {
   promptTemplates?: PromptTemplate[];
 }
 
-export interface UpdateCheckResult {
-  currentVersion: string;
-  latestVersion: string;
-  hasUpdate: boolean;
-  releaseNotes: string;
-  pubDate: string | null;
-  downloadUrl: string | null;
-  sha256: string | null;
-  filename: string | null;
-  size: number | null;
-  releasePageUrl: string;
-}
-
-export interface UpdateProgressEvent {
-  stage: string;
-  downloaded: number;
-  total: number | null;
-  percent: number | null;
-  message: string;
-}
-
-export interface InstallUpdateOutcome {
-  status: string;
-  message: string;
-}
-
 export interface DownloadNoticeEvent {
   id: number;
   filename: string;
@@ -489,15 +463,3 @@ export interface WebDavPushResult {
   sizeBytes: number;
 }
 
-export interface CommunityQrInfo {
-  title: string;
-  subtitle: string;
-  qrDataUrl: string | null;
-  wechatQrDataUrl: string | null;
-  wechatId: string;
-  telegramUrl: string;
-  groupTip: string;
-  githubUrl: string;
-  updatedAt: string | null;
-  source: string;
-}

@@ -21,7 +21,6 @@ import type {
   AccountKey,
   AccountRecord,
   AiReplyNotificationPayload,
-  CommunityQrInfo,
   CueDirectChatRecord,
   CustomProviderRecord,
   DirectChatTopic,
@@ -36,7 +35,6 @@ import type {
   GroupSharedSkill,
   GroupWorkflowMode,
   ImportSyncBundleResponse,
-  InstallUpdateOutcome,
   CloudSyncConfigQrResult,
   CloudSyncProvider,
   CloudSyncPushResult,
@@ -55,8 +53,6 @@ import type {
   SubscriptionNode,
   SyncImportSummary,
   ThemeMode,
-  UpdateCheckResult,
-  UpdateProgressEvent,
 } from "./types";
 
 type AccountDraft = {
@@ -338,8 +334,6 @@ type ModalMode =
       copyHint?: string;
       error?: string;
     }
-  | { kind: "update" }
-  | { kind: "community"; loading: boolean; data: CommunityQrInfo | null; error?: string }
   | { kind: "cue-auth"; providerId?: ProviderId; uuid: string }
   | {
       kind: "custom-provider";
@@ -1508,7 +1502,6 @@ type ChatScrollState = {
 const chatScrollStates: Record<string, ChatScrollState> = {};
 const forceChatScrollBottomKeys = new Set<string>();
 let groupSending = false;
-let lastRenderedUpdateStage: string | null = null;
 const copyingCookies = new Set<string>();
 let downloadToast: DownloadNoticeEvent | null = null;
 let downloadToastTimer: number | undefined;
@@ -1592,28 +1585,6 @@ function scheduleDownloadToastDismiss(): void {
     rerenderPreservingScroll();
   }, 12000);
 }
-
-const updateState: {
-  checking: boolean;
-  installing: boolean;
-  result: UpdateCheckResult | null;
-  progress: UpdateProgressEvent | null;
-  error: string | null;
-  outcomeStatus: string | null;
-  outcomeMessage: string | null;
-  lastCheckedAt: number;
-  lastFailedAt: number;
-} = {
-  checking: false,
-  installing: false,
-  result: null,
-  progress: null,
-  error: null,
-  outcomeStatus: null,
-  outcomeMessage: null,
-  lastCheckedAt: 0,
-  lastFailedAt: 0,
-};
 
 const scrollOffsets: Record<string, number> = {};
 
@@ -2023,22 +1994,6 @@ function renderGroupAvatarGrid(
     })
     .join("");
   return `<div class="wx-group-grid count-${members.length} ${sizeClass}">${cells}</div>`;
-}
-
-async function openCommunityModal(force = false): Promise<void> {
-  await setModal({ kind: "community", loading: true, data: null });
-  try {
-    const data = await invoke<CommunityQrInfo>("get_community_qr", { force });
-    if (modal.kind === "community") {
-      modal = { kind: "community", loading: false, data };
-      rerenderPreservingScroll();
-    }
-  } catch (err) {
-    if (modal.kind === "community") {
-      modal = { kind: "community", loading: false, data: null, error: String(err) };
-      rerenderPreservingScroll();
-    }
-  }
 }
 
 function renderAppLogoSvg(className: string): string {
@@ -3946,102 +3901,6 @@ function rerenderPreservingScroll(): void {
   restoreScrollPosition();
 }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let idx = 0;
-  let val = bytes;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx += 1;
-  }
-  return idx === 0 ? `${Math.round(val)} B` : `${val.toFixed(1)} ${units[idx]}`;
-}
-
-function formatProgressSummary(evt: UpdateProgressEvent): string {
-  if (evt.stage === "verifying") return t("Verifying");
-  if (evt.stage === "installing") return t("Replacing");
-  if (evt.stage === "ready") return t("Done");
-  if (evt.stage === "needs_permission") return t("Needs approval");
-  const pct = typeof evt.percent === "number" ? `${evt.percent}%` : "";
-  const transferred = evt.total
-    ? `${formatBytes(evt.downloaded)} / ${formatBytes(evt.total)}`
-    : evt.downloaded > 0
-      ? formatBytes(evt.downloaded)
-      : "";
-  if (pct && transferred) return `${pct} · ${transferred}`;
-  return pct || transferred;
-}
-
-const AUTO_UPDATE_ENABLED = false;
-
-async function runCheckForUpdates(silent: boolean): Promise<void> {
-  if (!AUTO_UPDATE_ENABLED) return;
-  if (updateState.checking || updateState.installing) return;
-  updateState.checking = true;
-  if (!silent) {
-    updateState.error = null;
-    updateState.outcomeStatus = null;
-    updateState.outcomeMessage = null;
-    if (modal.kind === "update") {
-      rerenderPreservingScroll();
-    }
-  }
-  try {
-    const res = await invoke<UpdateCheckResult>("check_for_updates");
-    updateState.result = res;
-    updateState.error = null;
-    updateState.lastCheckedAt = Date.now();
-    updateState.lastFailedAt = 0;
-  } catch (err) {
-    updateState.lastFailedAt = Date.now();
-    if (!silent) {
-      updateState.error = String(err);
-    }
-  } finally {
-    updateState.checking = false;
-    if (!silent || updateState.result?.hasUpdate || modal.kind === "update") {
-      rerenderPreservingScroll();
-    }
-  }
-}
-
-async function runDownloadAndInstall(): Promise<void> {
-  if (!AUTO_UPDATE_ENABLED) return;
-  const res = updateState.result;
-  if (!res?.downloadUrl || updateState.checking || updateState.installing) return;
-  updateState.installing = true;
-  updateState.error = null;
-  updateState.outcomeStatus = null;
-  updateState.outcomeMessage = null;
-  lastRenderedUpdateStage = "downloading";
-  updateState.progress = {
-    stage: "downloading",
-    downloaded: 0,
-    total: res.size,
-    percent: 0,
-    message: t("Preparing download..."),
-  };
-  rerenderPreservingScroll();
-  try {
-    const outcome = await invoke<InstallUpdateOutcome>("download_and_install_update", {
-      request: {
-        version: res.latestVersion,
-        downloadUrl: res.downloadUrl,
-        sha256: res.sha256,
-        filename: res.filename,
-      },
-    });
-    updateState.outcomeStatus = outcome.status;
-    updateState.outcomeMessage = outcome.message;
-  } catch (err) {
-    updateState.error = String(err);
-  } finally {
-    updateState.installing = false;
-    rerenderPreservingScroll();
-  }
-}
-
 async function setModal(next: ModalMode): Promise<void> {
   if (modal.kind === "sync" && next.kind !== "sync" && modal.lanShareInfo) {
     void invoke("stop_lan_sync_share").catch(() => {});
@@ -4206,118 +4065,6 @@ function currentProvider(state: ManagerSnapshot): ProviderInfo {
   );
 }
 
-function renderUpdateModal(): string {
-  const res = updateState.result;
-  const curVer = res ? res.currentVersion : "...";
-  const hasUpdate = Boolean(res?.hasUpdate);
-  const title = hasUpdate
-    ? t("Update available: v{0}", escapeHtml(res!.latestVersion))
-    : t("Check for updates");
-
-  const versionRow = res
-    ? `
-      <div class="update-version-row">
-        <span class="update-version-pill">${tHtml("Current: v{0}", escapeHtml(curVer))}</span>
-        ${
-          hasUpdate
-            ? `<span>→</span><span class="update-version-pill latest">${tHtml("Latest: v{0}", escapeHtml(res.latestVersion))}</span>`
-            : ""
-        }
-        ${res.size ? `<span class="update-size-label">${escapeHtml(formatBytes(res.size))}</span>` : ""}
-      </div>
-    `
-    : `<div class="modal-desc">${tHtml("Checking GitHub Releases for updates...")}</div>`;
-
-  let bodyHtml = "";
-  if (updateState.checking && !res) {
-    bodyHtml = `
-      <div class="update-progress-wrap">
-        <div class="update-progress-track"><div class="update-progress-fill indeterminate"></div></div>
-      </div>
-    `;
-  } else if (res) {
-    const noteText = res.releaseNotes.trim();
-    if (hasUpdate) {
-      bodyHtml += `<div class="update-notes">${escapeHtml(noteText || t("Stability improvements and bug fixes."))}</div>`;
-      if (!res.downloadUrl) {
-        bodyHtml += `<div class="modal-desc">${tHtml("No automatic installer is available for this platform. Download it from the release page.")}</div>`;
-      }
-    } else {
-      bodyHtml += `<div class="modal-desc">${escapeHtml(noteText || t("You're up to date."))}</div>`;
-    }
-  }
-
-  const prog = updateState.progress;
-  const showProgress =
-    prog &&
-    prog.stage !== "error" &&
-    (updateState.installing ||
-      updateState.outcomeStatus === "restarting" ||
-      prog.stage === "ready");
-  if (showProgress) {
-    lastRenderedUpdateStage = prog.stage;
-    const isIndeterminate = prog.percent === null;
-    const widthStyle = isIndeterminate ? "" : `style="width:${Math.max(0, Math.min(100, prog.percent!))}%"`;
-    bodyHtml += `
-      <div class="update-progress-wrap">
-        <div class="update-progress-meta">
-          <span id="update-progress-text">${escapeHtml(tBackend(prog.message))}</span>
-          <span id="update-progress-pct" class="update-progress-pct">${escapeHtml(formatProgressSummary(prog))}</span>
-        </div>
-        <div class="update-progress-track">
-          <div id="update-progress-bar" class="update-progress-fill ${isIndeterminate ? "indeterminate" : ""}" ${widthStyle}></div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (updateState.outcomeMessage) {
-    bodyHtml += `<div class="update-outcome-box">${escapeHtml(tBackend(updateState.outcomeMessage))}</div>`;
-  }
-  if (updateState.error) {
-    bodyHtml += `<div class="update-error-box">${escapeHtml(tBackend(updateState.error))}</div>`;
-  }
-
-  const canInstall = hasUpdate && Boolean(res?.downloadUrl);
-  const disablePrimary =
-    updateState.checking ||
-    updateState.installing ||
-    updateState.outcomeStatus === "restarting";
-  const primaryBtn = canInstall
-    ? `<button id="update-install-btn" class="btn primary" type="button" ${disablePrimary ? "disabled" : ""}>${
-        updateState.installing
-          ? t("Updating...")
-          : updateState.outcomeStatus === "needs_permission"
-            ? t("Permission granted. Continue installation")
-            : snapshot?.platform === "ios"
-              ? t("Download IPA")
-              : t("Download and update")
-      }</button>`
-    : `<button id="update-recheck-btn" class="btn primary" type="button" ${disablePrimary ? "disabled" : ""}>${
-        updateState.checking ? t("Checking...") : t("Check again")
-      }</button>`;
-
-  const pageBtn = res?.releasePageUrl
-    ? `<button id="update-open-page-btn" class="btn" type="button">${tHtml("Release page")}</button>`
-    : "";
-
-  return `
-    <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <div class="modal-title">${title}</div>
-        ${versionRow}
-        ${bodyHtml}
-        <div class="modal-footer">
-          <button id="modal-cancel-btn" class="btn" type="button" ${updateState.installing ? "disabled" : ""}>${tHtml("Close")}</button>
-          <button id="update-community-btn" class="btn" type="button">${tHtml("Community")}</button>
-          ${pageBtn}
-          ${primaryBtn}
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 function supportsAccountProxy(platform: ManagerSnapshot["platform"]): boolean {
   return (
     platform === "macos" ||
@@ -4345,56 +4092,6 @@ function formatGroupPickerHint(
 function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   const platform = state.platform;
   if (modal.kind === "none") return "";
-  if (modal.kind === "update") {
-    return renderUpdateModal();
-  }
-  if (modal.kind === "community") {
-    const info = modal.data;
-    const qqQrSrc = info?.qrDataUrl || "/community-qr.jpg";
-    const wechatQrSrc = info?.wechatQrDataUrl || "/community-wechat-qr.jpg";
-    const groupNumber = info?.wechatId || "1134249277";
-    const telegramUrl = info?.telegramUrl || "https://t.me/+MvesIGdQFGxiODk9";
-    const qrBody = modal.loading
-      ? `<div class="community-qr-placeholder"><div class="community-spinner"></div><span>${tHtml("Loading community QR codes…")}</span></div>`
-      : `
-        <div class="community-qr-grid">
-          <div class="community-qr-item">
-            <div class="community-qr-label">${tHtml("QQ community")}</div>
-            <div class="community-qr-frame"><img src="${escapeHtml(qqQrSrc)}" alt="${tHtml("QQ community QR code")}" class="community-qr-img" /></div>
-          </div>
-          <div class="community-qr-item">
-            <div class="community-qr-label">${tHtml("WeChat community")}</div>
-            <div class="community-qr-frame"><img src="${escapeHtml(wechatQrSrc)}" alt="${tHtml("WeChat community QR code")}" class="community-qr-img" /></div>
-          </div>
-        </div>
-      `;
-
-    return `
-      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
-        <div class="modal-card community-modal-card">
-          <div class="modal-title">${escapeHtml(t(info?.title || "Join the AI community"))}</div>
-          <div class="modal-desc">${escapeHtml(t(info?.subtitle || "Feedback, platform requests, and multi-account tips"))}</div>
-          <div class="community-qr-stage">${qrBody}</div>
-          <div class="community-tip-box">${escapeHtml(t(info?.groupTip || "Scan to join the QQ or WeChat group, or join on Telegram."))}</div>
-          <div class="community-wechat-row">
-            <span>${tHtml("QQ group ID: ")}<code>${escapeHtml(groupNumber)}</code></span>
-            <button id="community-copy-wechat-btn" class="btn mini-test-btn" data-copy-wechat="${escapeHtml(groupNumber)}" type="button">${tHtml("Copy group ID")}</button>
-          </div>
-          <div class="community-wechat-row">
-            <span>${tHtml("Telegram group:")}</span>
-            <button id="community-open-telegram-btn" class="btn mini-test-btn" data-telegram-url="${escapeHtml(telegramUrl)}" type="button">${tHtml("Open Telegram group")}</button>
-            <button id="community-copy-telegram-btn" class="btn mini-test-btn" data-copy-telegram="${escapeHtml(telegramUrl)}" type="button">${tHtml("Copy link")}</button>
-          </div>
-          ${info?.updatedAt ? `<div class="modal-hint">${tHtml("Updated: {0}", escapeHtml(info.updatedAt))}</div>` : ""}
-          <div class="modal-footer">
-            <button id="modal-cancel-btn" class="btn" type="button">${tHtml("Close")}</button>
-            <button id="community-open-github-btn" class="btn" data-github-url="${escapeHtml(info?.githubUrl || "https://github.com/ldjx7/multi-agent-account-manager/discussions")}" type="button">${tHtml("GitHub Discussions")}</button>
-            <button id="community-refresh-btn" class="btn primary" type="button" ${modal.loading ? "disabled" : ""}>${modal.loading ? t("Refreshing...") : t("Refresh QR code")}</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
   if (modal.kind === "sync") {
     const busyAny = Boolean(
       modal.lanShareBusy ||
@@ -9810,45 +9507,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     rerenderPreservingScroll();
   });
 
-  document.querySelector("#community-btn")?.addEventListener("click", () => {
-    if (modal.kind !== "none") return;
-    void openCommunityModal(false);
-  });
-
-  document.querySelector("#update-community-btn")?.addEventListener("click", () => {
-    void openCommunityModal(false);
-  });
-
-  document.querySelector("#community-refresh-btn")?.addEventListener("click", () => {
-    if (modal.kind === "community" && !modal.loading) {
-      void openCommunityModal(true);
-    }
-  });
-
-  document.querySelector("#community-copy-wechat-btn")?.addEventListener("click", (ev) => {
-    const btn = ev.currentTarget as HTMLButtonElement;
-    const wechatId = btn.dataset.copyWechat ?? "";
-    void copyTextWithFlash(wechatId, btn, t("Group ID copied"));
-  });
-
-  document.querySelector("#community-copy-telegram-btn")?.addEventListener("click", (ev) => {
-    const btn = ev.currentTarget as HTMLButtonElement;
-    const telegramUrl = btn.dataset.copyTelegram ?? "";
-    void copyTextWithFlash(telegramUrl, btn, t("Link copied"));
-  });
-
-  document.querySelector("#community-open-telegram-btn")?.addEventListener("click", async (ev) => {
-    const url = (ev.currentTarget as HTMLButtonElement).dataset.telegramUrl;
-    if (!url) return;
-    await invoke("open_external_url", { url }).catch(() => {});
-  });
-
-  document.querySelector("#community-open-github-btn")?.addEventListener("click", async (ev) => {
-    const url = (ev.currentTarget as HTMLButtonElement).dataset.githubUrl;
-    if (!url) return;
-    await invoke("open_external_url", { url }).catch(() => {});
-  });
-
   document.querySelectorAll<HTMLElement>("[data-wx-drag]").forEach((el) => {
     el.addEventListener("mousedown", (ev) => {
       if (isMobilePlatform(state.platform) || ev.button !== 0 || modal.kind !== "none") return;
@@ -13109,36 +12767,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     rerenderPreservingScroll();
   });
 
-  document.querySelector("#check-update-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "none") return;
-    await setModal({ kind: "update" });
-    const stale =
-      !updateState.result ||
-      (!updateState.result.hasUpdate && Date.now() - updateState.lastCheckedAt > 5 * 60 * 1000);
-    if (stale && !updateState.checking && !updateState.installing) {
-      await runCheckForUpdates(false);
-    }
-  });
-
-  document.querySelector("#update-recheck-btn")?.addEventListener("click", async () => {
-    await runCheckForUpdates(false);
-  });
-
-  document.querySelector("#update-install-btn")?.addEventListener("click", async () => {
-    await runDownloadAndInstall();
-  });
-
-  document.querySelector("#update-open-page-btn")?.addEventListener("click", async () => {
-    const pageUrl = updateState.result?.releasePageUrl;
-    if (!pageUrl) return;
-    try {
-      await invoke("open_external_url", { url: pageUrl });
-    } catch (err) {
-      updateState.error = String(err);
-      rerenderPreservingScroll();
-    }
-  });
-
   document.querySelectorAll<HTMLElement>("[data-resolve-uuid]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const uuid = btn.dataset.resolveUuid;
@@ -14318,7 +13946,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
 
   document.querySelector("#modal-cancel-btn")?.addEventListener("click", async () => {
-    if (modal.kind === "update" && updateState.installing) return;
     if (
       modal.kind === "sync" &&
       (modal.lanShareBusy ||
@@ -15070,34 +14697,6 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  await listen<UpdateProgressEvent>("update-progress", (event) => {
-    const evt = event.payload;
-    updateState.progress = evt;
-    if (evt.stage === "error") {
-      updateState.error = evt.message;
-    }
-    if (modal.kind !== "update") {
-      return;
-    }
-    const barEl = document.querySelector<HTMLElement>("#update-progress-bar");
-    const textEl = document.querySelector<HTMLElement>("#update-progress-text");
-    const pctEl = document.querySelector<HTMLElement>("#update-progress-pct");
-    if (barEl && textEl && pctEl && lastRenderedUpdateStage === evt.stage && evt.stage !== "error") {
-      textEl.textContent = tBackend(evt.message);
-      pctEl.textContent = formatProgressSummary(evt);
-      if (evt.percent === null) {
-        barEl.classList.add("indeterminate");
-        barEl.style.width = "";
-      } else {
-        barEl.classList.remove("indeterminate");
-        barEl.style.width = `${Math.max(0, Math.min(100, evt.percent))}%`;
-      }
-      return;
-    }
-    lastRenderedUpdateStage = evt.stage;
-    rerenderPreservingScroll();
-  });
-
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;
     const anchor = target?.closest<HTMLAnchorElement>("a.md-link[href], a.group-media-file[href], a.group-media-img-link[href]");
@@ -15163,8 +14762,7 @@ async function bootstrap(): Promise<void> {
             modal.webdavAutoSaving ||
             modal.fileExportBusy ||
             modal.fileImportBusy)
-        ) &&
-        !(modal.kind === "update" && updateState.installing)
+        )
       ) {
         ev.preventDefault();
         await setModal({ kind: "none" });

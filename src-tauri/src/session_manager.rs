@@ -19050,23 +19050,8 @@ impl SessionManager {
           self.emit_snapshot(app, &snap);
         }
       }
-      MobileSessionEvent::UpdateProgress {
-        stage,
-        downloaded,
-        total,
-        percent,
-        message,
-      } => {
-        let _ = app.emit(
-          "update-progress",
-          crate::updater::UpdateProgressEvent {
-            stage,
-            downloaded,
-            total,
-            percent,
-            message,
-          },
-        );
+      MobileSessionEvent::UpdateProgress { .. } => {
+        // Updates are removed in this fork; ignore progress events.
       }
       MobileSessionEvent::SessionLoggedOut {
         provider_id,
