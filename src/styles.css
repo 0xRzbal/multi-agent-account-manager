@@ -10710,3 +10710,19 @@ body { background: var(--stage-bg); }
 .wx-mobile .me-scroll-content {
   padding-top: 0 !important;
 }
+
+/* Bottom nav slightly smaller */
+.wx-mobile .mobile-bottom-nav {
+  left: 24px !important;
+  right: 24px !important;
+  padding: 5px 10px !important;
+  border-radius: 24px !important;
+}
+.wx-mobile .mobile-nav-item {
+  padding: 4px 0 2px !important;
+  font-size: 11px !important;
+}
+.wx-mobile .mobile-nav-item svg {
+  width: 21px !important;
+  height: 21px !important;
+}
