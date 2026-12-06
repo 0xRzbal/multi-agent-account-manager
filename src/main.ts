@@ -6657,15 +6657,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             <span class="me-cell-val">${(state.customProviders ?? []).length}</span>
             <span class="me-cell-arrow">›</span>
           </button>
-          <button id="open-prompt-templates-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_TEMPLATE}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("Prompt shortcuts")}</span>
-              <span class="me-cell-sub">${tHtml("Type / in chat to use a saved prompt")}</span>
-            </span>
-            <span class="me-cell-val">${(state.promptTemplates ?? []).length}</span>
-            <span class="me-cell-arrow">›</span>
-          </button>
           <button id="sync-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_SYNC}</span>
             <span class="me-cell-main">
@@ -7167,7 +7158,6 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
         <div id="direct-slash-menu" class="group-mention-menu slash-menu" hidden></div>
         <div class="group-input-row">
           <button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending ? "disabled" : ""}>+</button>
-          <button id="direct-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Manage or insert a prompt (type / to open)")}">${ICON_TEMPLATE}</button>
           <textarea
             id="cue-direct-input"
             class="group-chat-input"
@@ -8873,7 +8863,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div id="group-mention-menu" class="group-mention-menu" hidden></div>
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <div class="group-input-row">
-            <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt shortcuts (type / to open)")}">${ICON_TEMPLATE}</button>
             <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="Attach a text or code file">+</button>
             <input id="group-file-input" type="file" accept=".txt,.md,.json,.yaml,.yml,.toml,.xml,.csv,.log,.ts,.tsx,.js,.jsx,.rs,.py,.go,.java,.kt,.swift,.c,.cpp,.h,.css,.html,.sql,.sh" multiple hidden />
             <textarea
