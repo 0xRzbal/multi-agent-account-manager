@@ -607,25 +607,25 @@ pub fn default_prompt_templates() -> Vec<PromptTemplate> {
       id: "builtin-sum".to_string(),
       shortcut: "sum".to_string(),
       title: "Summarize key points".to_string(),
-      content: "Summarize the core conclusions, key data, and action items from the content above in clear bullet points:\n".to_string(),
+      content: "Rangkum kesimpulan inti, data penting, dan langkah tindak lanjut dari konten di atas dalam poin-poin yang jelas:\n".to_string(),
     },
     PromptTemplate {
       id: "builtin-tr".to_string(),
       shortcut: "tr".to_string(),
       title: "Professional translation".to_string(),
-      content: "Translate the following naturally and accurately into English, preserving technical terms:\n".to_string(),
+      content: "Terjemahkan teks berikut ke bahasa Indonesia secara natural dan akurat, pertahankan istilah teknisnya:\n".to_string(),
     },
     PromptTemplate {
       id: "builtin-code".to_string(),
       shortcut: "code".to_string(),
       title: "Code review and optimization".to_string(),
-      content: "Review the following code or error message, point out potential bugs and performance risks, and give a directly runnable fix:\n".to_string(),
+      content: "Tinjau kode atau pesan error berikut, tunjukkan potensi bug dan risiko performa, lalu berikan perbaikan yang langsung bisa dijalankan:\n".to_string(),
     },
     PromptTemplate {
       id: "builtin-polish".to_string(),
       shortcut: "polish".to_string(),
       title: "Polish and tighten wording".to_string(),
-      content: "Polish the following text without changing its meaning, making it concise, professional, and focused:\n".to_string(),
+      content: "Poles teks berikut tanpa mengubah maknanya, buat ringkas, profesional, dan fokus:\n".to_string(),
     },
   ]
 }
