@@ -10561,3 +10561,29 @@ body { background: var(--stage-bg); }
 }
 .wx-mobile .group-send-btn { border-radius: 999px !important; padding: 10px 18px !important; }
 .wx-mobile .group-auto-pill { border-radius: 999px !important; }
+
+/* Header + search + group header tidy */
+.wx-mobile .wx-mob-header {
+  padding: 14px 20px 6px !important;
+  background: transparent !important;
+  border-bottom: none !important;
+  backdrop-filter: none !important;
+}
+.wx-mobile .mobile-im-title {
+  font-size: 28px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.5px;
+}
+.wx-mobile .wx-mob-search-bar {
+  margin: 6px 16px 10px !important;
+  border-radius: 14px !important;
+  padding: 10px 14px !important;
+  border: none !important;
+}
+.wx-mobile .mobile-search-input { font-size: 15px !important; }
+.wx-mobile .wx-mob-group-header {
+  padding: 10px 14px !important;
+  border-bottom: 1px solid var(--wx-border, rgba(128,128,128,.18)) !important;
+}
+.wx-mobile .wx-mob-group-title { font-size: 17px !important; font-weight: 700 !important; }
+.wx-mobile .group-count-pill { border-radius: 999px !important; }
