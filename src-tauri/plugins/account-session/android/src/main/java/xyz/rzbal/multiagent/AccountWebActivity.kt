@@ -125,6 +125,8 @@ class AccountWebActivity : AppCompatActivity() {
     private var lastDownloadedMime: String = "*/*"
     private var lastDownloadedFallbackDir: File? = null
     private var proxyOverrideApplied: Boolean = false
+    private var proxyAuthUser: String? = null
+    private var proxyAuthPass: String? = null
 
     private data class BlobInitMeta(
         val generation: Long,
@@ -1570,6 +1572,17 @@ class AccountWebActivity : AppCompatActivity() {
                     }
                 }
 
+                override fun onReceivedHttpAuthRequest(
+                    view: WebView,
+                    handler: android.webkit.HttpAuthHandler,
+                    host: String?,
+                    realm: String?,
+                ) {
+                    val u = proxyAuthUser
+                    if (u != null) handler.proceed(u, proxyAuthPass ?: "")
+                    else handler.cancel()
+                }
+
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (view === mainWebView && currentSpec === spec && request.isForMainFrame) {
                         mainLoadFailed = true
@@ -1801,8 +1814,21 @@ class AccountWebActivity : AppCompatActivity() {
             return
         }
         val executor = java.util.concurrent.Executor { r -> uiHandler.post(r) }
+        var rule = cleaned
+        proxyAuthUser = null; proxyAuthPass = null
+        runCatching {
+            val uri = Uri.parse(cleaned)
+            val info = uri.userInfo
+            if (!info.isNullOrEmpty()) {
+                val parts = info.split(":", limit = 2)
+                proxyAuthUser = Uri.decode(parts[0])
+                proxyAuthPass = if (parts.size > 1) Uri.decode(parts[1]) else ""
+                rule = "${uri.scheme}://${uri.host}:${uri.port}"
+            }
+        }
         try {
-            if (isSupportedAndroidProxyRule(cleaned)) {
+            if (isSupportedAndroidProxyRule(rule)) {
+                val cleaned = rule
                 val cfg = ProxyConfig.Builder()
                     .addProxyRule(cleaned)
                     .addBypassRule("localhost")
