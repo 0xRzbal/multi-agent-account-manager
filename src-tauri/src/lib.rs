@@ -1876,6 +1876,18 @@ pub fn run() {
       let session_mgr = Arc::new(SessionManager::new(app_data_dir));
       app.manage(Arc::clone(&session_mgr));
 
+      #[cfg(mobile)]
+      {
+        use tauri_plugin_notification::{NotificationExt, PermissionState};
+        let notif = app.notification();
+        if matches!(
+          notif.permission_state().unwrap_or(PermissionState::Denied),
+          PermissionState::Prompt | PermissionState::PromptWithRationale
+        ) {
+          let _ = notif.request_permission();
+        }
+      }
+
       #[cfg(desktop)]
       {
         use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
