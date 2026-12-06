@@ -5156,7 +5156,7 @@ impl SessionManager {
       perm = notif.request_permission().unwrap_or(PermissionState::Denied);
     }
     if perm == PermissionState::Granted {
-      let _ = notif.builder().id(notif_id).title(title).body(body).show();
+      let _ = notif.builder().id(notif_id).title(title).body(body).large_body(body).icon_color("#0A84FF").group("ai-replies").show();
     }
   }
 
@@ -5362,7 +5362,7 @@ impl SessionManager {
     enable_sound: bool,
   ) -> Result<(), String> {
     if !enable_popup && !enable_sound {
-      return Err("请至少开启「系统弹窗通知」或「提示音」中的一项".to_string());
+      return Err("Enable system pop-up notifications or notification sound first".to_string());
     }
     let payload = AiReplyNotificationPayload {
       kind: "test".to_string(),
@@ -5387,17 +5387,19 @@ impl SessionManager {
           perm = notif.request_permission().unwrap_or(PermissionState::Denied);
         }
         if perm != PermissionState::Granted {
-          return Err("系统通知权限未授予，请在系统设置中允许「叠号」发送通知".to_string());
+          return Err("Notification permission not granted. Allow AI Account Manager to send notifications in system settings".to_string());
         }
         notif
           .builder()
           .title("AI Account Manager · Notification test")
           .body("AI reply notifications enabled")
+          .icon_color("#0A84FF")
+          .group("ai-replies")
           .show()
-          .map_err(|e| format!("发送测试通知失败: {e}"))
+          .map_err(|e| format!("Failed to send test notification: {e}"))
       })
       .await
-      .map_err(|e| format!("通知任务异常: {e}"))??;
+      .map_err(|e| format!("Notification task failed: {e}"))??;
     }
     Ok(())
   }
