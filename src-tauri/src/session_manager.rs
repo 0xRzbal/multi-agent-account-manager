@@ -19154,7 +19154,34 @@ impl SessionManager {
         if let Some(slot) = &mut locked.active_slot {
           slot.committed = true;
         }
-        let title = format!("{} · {}", spec.info.short_name, acc.alias);
+        // Today (hark slot): a committed non-login today.ai page means the
+        // session is live, regardless of what the JS identity probe says.
+        let mut display_alias = acc.alias.clone();
+        if key.provider_id.is_hark() {
+          let host = committed_url.host_str().unwrap_or("").to_lowercase();
+          let path = committed_url.path().to_lowercase();
+          if (host == "today.ai" || host.ends_with(".today.ai"))
+            && !path.contains("login")
+            && !path.contains("signin")
+          {
+            if let Some(t) = locked
+              .store
+              .accounts
+              .iter_mut()
+              .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
+            {
+              t.auth_state = AuthState::Authenticated;
+              t.auth_updated_at_ms = now_ms();
+              if t.alias == "Pending sign-in" {
+                t.alias = "Today".to_string();
+              }
+              display_alias = t.alias.clone();
+            }
+            locked.account_page_errors.remove(&key);
+            let _ = save_store_atomic(&locked.store_path, &locked.store);
+          }
+        }
+        let title = format!("{} · {}", spec.info.short_name, display_alias);
         let _ = crate::platform::mobile::update_account_title(app, expected_seq, &title).await;
         Some(Self::snapshot_from_locked(&locked))
       }

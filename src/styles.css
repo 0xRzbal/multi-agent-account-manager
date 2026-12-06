@@ -10662,3 +10662,14 @@ body { background: var(--stage-bg); }
 .wx-mobile .me-scroll-content {
   padding-top: 0 !important;
 }
+
+/* Top spacing: exactly one safe-area inset, no more, no less */
+.mobile-shell {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+}
+.wx-mobile .wx-mob-search-bar {
+  margin-top: 0 !important;
+}
+.wx-mobile .me-scroll-content {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+}
