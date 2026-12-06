@@ -1,4 +1,4 @@
-package com.ldjx.accountmanager
+package xyz.rzbal.multiagent
 
 import android.app.Activity
 import android.content.Intent

@@ -1795,24 +1795,24 @@ fn resolve_default_app_data_dir() -> Option<std::path::PathBuf> {
       std::path::PathBuf::from(home)
         .join("Library")
         .join("Application Support")
-        .join("com.ldjx.accountmanager")
+        .join("xyz.rzbal.multiagent")
     });
   }
   #[cfg(windows)]
   {
     return std::env::var_os("APPDATA")
-      .map(|appdata| std::path::PathBuf::from(appdata).join("com.ldjx.accountmanager"));
+      .map(|appdata| std::path::PathBuf::from(appdata).join("xyz.rzbal.multiagent"));
   }
   #[cfg(all(not(target_os = "macos"), not(windows)))]
   {
     if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-      return Some(std::path::PathBuf::from(xdg).join("com.ldjx.accountmanager"));
+      return Some(std::path::PathBuf::from(xdg).join("xyz.rzbal.multiagent"));
     }
     std::env::var_os("HOME").map(|home| {
       std::path::PathBuf::from(home)
         .join(".local")
         .join("share")
-        .join("com.ldjx.accountmanager")
+        .join("xyz.rzbal.multiagent")
     })
   }
 }

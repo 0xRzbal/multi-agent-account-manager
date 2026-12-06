@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   android:
-    name: Android APK (debug-signed)
+    name: Android APK (release-signed)
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     env:
@@ -38,26 +38,42 @@ jobs:
           workspaces: ./src-tauri -> target
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
-      - name: Build debug APK
+      - name: Build release APK
         run: |
           ok=0
           for attempt in 1 2 3; do
-            if npm run tauri -- android build --debug --apk --ci; then
+            if npm run tauri -- android build --apk --ci; then
               ok=1
               break
             fi
-            echo "Android debug APK build failed on attempt $attempt, retrying..." >&2
+            echo "Android release APK build failed on attempt $attempt, retrying..." >&2
             sleep 20
           done
           if [ "$ok" -ne 1 ]; then
             exit 1
           fi
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/multi-agent.apk"
+      - name: Sign release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore}"
+          keystore="$RUNNER_TEMP/android-release.p12"
+          trap 'rm -f "$keystore"' EXIT
+          printf %s "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign \
+            --ks "$keystore" --ks-type PKCS12 --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/multi-agent.apk" \
+            src-tauri/gen/android/app/build/outputs/apk/universal/release/*-unsigned.apk
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/multi-agent.apk"'
       - uses: actions/upload-artifact@v7
         with:
-          name: android-universal-debug
+          name: android-universal-release
           path: ${{ runner.temp }}/multi-agent.apk
           if-no-files-found: error
       - name: Publish APK to android-latest prerelease
@@ -71,5 +87,5 @@ jobs:
               --target "$GITHUB_SHA" \
               --prerelease \
               --title "AI Account Manager — Android APK" \
-              --notes "Debug-signed universal APK built from ${GITHUB_SHA}. English-only UI, fresh iOS themes, auto-update disabled."
+              --notes "Release-signed universal APK (xyz.rzbal.multiagent) built from ${GITHUB_SHA}. English-only UI, fresh iOS themes, auto-update disabled."
           fi

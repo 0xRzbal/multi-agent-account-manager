@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ldjx.accountmanager.session"
+    namespace = "xyz.rzbal.multiagent.session"
     compileSdk = 36
 
     defaultConfig {

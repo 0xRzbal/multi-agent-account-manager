@@ -2654,7 +2654,7 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
   let url_types_json =
     r#"[{"CFBundleURLName":"Cue Auth Callback","CFBundleURLSchemes":["cuedev"]}]"#;
   let plutil_args: [&[&str]; 5] = [
-    &["-replace", "CFBundleIdentifier", "-string", "com.ldjx.accountmanager.cue-relay"],
+    &["-replace", "CFBundleIdentifier", "-string", "xyz.rzbal.multiagent.cue-relay"],
     &["-replace", "CFBundleName", "-string", "AI Account Manager"],
     &["-replace", "CFBundleDisplayName", "-string", "AI Account Manager"],
     &["-replace", "LSUIElement", "-bool", "true"],

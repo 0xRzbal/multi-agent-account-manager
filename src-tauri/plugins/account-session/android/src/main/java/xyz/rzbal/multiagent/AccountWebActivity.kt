@@ -1,4 +1,4 @@
-package com.ldjx.accountmanager
+package xyz.rzbal.multiagent
 
 import android.Manifest
 import android.annotation.SuppressLint

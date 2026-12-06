@@ -1,4 +1,4 @@
-package com.ldjx.accountmanager
+package xyz.rzbal.multiagent
 
 import android.net.Uri
 import app.tauri.plugin.Channel

@@ -12,19 +12,19 @@
 
     <application android:networkSecurityConfig="@xml/maam_network_security_config">
         <activity
-            android:name="com.ldjx.accountmanager.AccountWebActivity"
+            android:name="xyz.rzbal.multiagent.AccountWebActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
         <activity
-            android:name="com.ldjx.accountmanager.QrScannerActivity"
+            android:name="xyz.rzbal.multiagent.QrScannerActivity"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
         <activity
-            android:name="com.ldjx.accountmanager.OAuthCallbackActivity"
+            android:name="xyz.rzbal.multiagent.OAuthCallbackActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:noHistory="true"
