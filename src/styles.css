@@ -10753,3 +10753,14 @@ body { background: var(--stage-bg); }
   background: #007aff !important;
 }
 :root[data-theme="dark"] .wx-mobile .mini-quota-fill { background: #0a84ff !important; }
+
+/* Provider logo: default shape, no rounded clipping */
+.wx-mobile .wx-mob-chat-row .wx-chat-avatar {
+  border-radius: 6px !important;
+  overflow: visible !important;
+  background: transparent !important;
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-avatar img {
+  border-radius: 0 !important;
+  object-fit: contain !important;
+}
