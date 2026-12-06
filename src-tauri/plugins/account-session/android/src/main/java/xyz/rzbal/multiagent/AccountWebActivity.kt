@@ -2380,6 +2380,17 @@ class AccountWebActivity : AppCompatActivity() {
         if (!allowed && isPopup) {
             destroyPopupWebView()
         }
+        if (!allowed && !isRedirect &&
+            (uri.scheme.equals("https", true) || uri.scheme.equals("http", true))
+        ) {
+            // External link (e.g. YouTube in a reply): open in system browser/app.
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
+            return true
+        }
         return !allowed
     }
 
