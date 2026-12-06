@@ -24,4 +24,4 @@ promo-video/
 src-tauri/binaries
 
 # Local Android signing keystore (never commit)
-signing/
+/signing/
