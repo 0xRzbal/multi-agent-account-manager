@@ -3,6 +3,11 @@ package xyz.rzbal.multiagent
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
@@ -108,6 +113,7 @@ class AccountWebActivity : AppCompatActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var identityProbeRunnable: Runnable? = null
     private var probeAwaitingConfirm: Boolean = false
+    private var wasGenerating: Boolean = false
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val activeSessionGeneration = AtomicLong(1L)
     private val blobLock = Any()
@@ -644,6 +650,8 @@ class AccountWebActivity : AppCompatActivity() {
             return false
         }
 
+        private const val GENERATING_CHECK_SCRIPT =
+            "(function(){try{return !!document.querySelector('[aria-label*=\\"Stop\\" i],[data-testid*=\\"stop\\" i],button[aria-label*=\\"stop generating\\" i]');}catch(e){return false;}})()"
         private const val IDENTITY_PROBE_SCRIPT = QUOTA_HOOK_INIT_SCRIPT + """
             (() => {
               try {
@@ -1133,9 +1141,7 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        stopIdentityProbeLoop()
-        mainWebView?.onPause()
-        popupWebView?.onPause()
+        // Keep probe loop alive so reply-finished can notify in background.
         super.onPause()
     }
 
@@ -2023,11 +2029,48 @@ class AccountWebActivity : AppCompatActivity() {
                         }
                     }
                 }
-                uiHandler.postDelayed(this, 12000L)
+                mainWebView?.evaluateJavascript(GENERATING_CHECK_SCRIPT) { raw ->
+                    val generating = raw?.trim() == "true"
+                    if (wasGenerating && !generating) {
+                        notifyReplyFinished(spec)
+                    }
+                    wasGenerating = generating
+                }
+                uiHandler.postDelayed(this, if (wasGenerating) 3000L else 12000L)
             }
         }
         identityProbeRunnable = task
         uiHandler.postDelayed(task, 250L)
+    }
+
+
+    private fun notifyReplyFinished(spec: AndroidAccountSessionSpec) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel("ai-replies", "AI replies", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        val intent = Intent(this, AccountWebActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, spec.viewInstanceId.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val label = headerTitleView.text?.toString()?.ifBlank { null } ?: "AI Account Manager"
+        val notif = NotificationCompat.Builder(this, "ai-replies")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(label)
+            .setContentText("Reply finished")
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .setColor(0xFF0A84FF.toInt())
+            .build()
+        runCatching { NotificationManagerCompat.from(this).notify(spec.viewInstanceId.hashCode(), notif) }
     }
 
     private fun parseProbeOutput(raw: String?): ProbeData? {
