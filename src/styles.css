@@ -10651,3 +10651,14 @@ body { background: var(--stage-bg); }
 .mobile-shell {
   padding-top: env(safe-area-inset-top, 0px) !important;
 }
+
+/* Full mentok: no top padding at all on the mobile shell */
+.mobile-shell {
+  padding-top: 0 !important;
+}
+.wx-mobile .wx-mob-search-bar {
+  margin-top: 0 !important;
+}
+.wx-mobile .me-scroll-content {
+  padding-top: 0 !important;
+}

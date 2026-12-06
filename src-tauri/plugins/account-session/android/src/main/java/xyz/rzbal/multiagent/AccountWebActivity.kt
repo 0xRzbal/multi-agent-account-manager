@@ -32,6 +32,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
@@ -2061,6 +2062,26 @@ class AccountWebActivity : AppCompatActivity() {
                 if (!AccountSessionCoordinator.isCurrent(spec.switchSeq, spec.viewInstanceId)) {
                     stopIdentityProbeLoop()
                     return
+                }
+                if (spec.providerId == "hark") {
+                    val curUrl = mainWebView?.url.orEmpty()
+                    val curUri = runCatching { Uri.parse(curUrl) }.getOrNull()
+                    val curHost = curUri?.host?.lowercase().orEmpty()
+                    val curPath = curUri?.path?.lowercase().orEmpty()
+                    if ((curHost == "today.ai" || curHost.endsWith(".today.ai")) &&
+                        !curPath.contains("login") && !curPath.contains("signin")
+                    ) {
+                        val cookies = runCatching {
+                            CookieManager.getInstance().getCookie(curUrl).orEmpty()
+                        }.getOrDefault("")
+                        if (cookies.length > 30) {
+                            AccountSessionCoordinator.emitIdentityDetected(
+                                spec,
+                                capturedIdentityHint?.takeIf { it.isNotBlank() } ?: "Today",
+                                null, null, null, null,
+                            )
+                        }
+                    }
                 }
                 val popup = popupWebView
                 popup?.evaluateJavascript(probeScript) { raw ->
