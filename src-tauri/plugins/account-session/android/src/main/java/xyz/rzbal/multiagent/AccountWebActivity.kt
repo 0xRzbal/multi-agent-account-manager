@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -1160,9 +1161,26 @@ class AccountWebActivity : AppCompatActivity() {
         ).toInt()
     }
 
+
+    private fun isNightMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    private fun chromeColor(light: String, dark: String): Int =
+        Color.parseColor(if (isNightMode()) dark else light)
+
+    private fun styleChromeButton(btn: Button) {
+        btn.setTextColor(chromeColor("#007AFF", "#0A84FF"))
+        btn.background = GradientDrawable().apply {
+            setColor(chromeColor("#E9E9EE", "#2C2C2E"))
+            cornerRadius = dp(10).toFloat()
+        }
+        btn.stateListAnimator = null
+    }
+
     private fun buildNativeHierarchy() {
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#F7F7F7"))
+            setBackgroundColor(chromeColor("#F2F2F7", "#000000"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1180,7 +1198,7 @@ class AccountWebActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#EDEDED"))
+            setBackgroundColor(chromeColor("#F9F9F9", "#1C1C1E"))
             setPadding(dp(10), dp(6), dp(12), dp(6))
             minimumHeight = dp(52)
             layoutParams = LinearLayout.LayoutParams(
@@ -1202,7 +1220,7 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         headerTitleView = TextView(this).apply {
-            setTextColor(Color.parseColor("#191919"))
+            setTextColor(chromeColor("#000000", "#FFFFFF"))
             textSize = 15f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1229,6 +1247,8 @@ class AccountWebActivity : AppCompatActivity() {
             }
         }
 
+        styleChromeButton(backBtn)
+        styleChromeButton(refreshBtn)
         topBar.addView(backBtn)
         topBar.addView(headerTitleView)
         topBar.addView(refreshBtn)
@@ -1264,7 +1284,7 @@ class AccountWebActivity : AppCompatActivity() {
         popupOverlayRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(chromeColor("#FFFFFF", "#000000"))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1274,7 +1294,7 @@ class AccountWebActivity : AppCompatActivity() {
         val popupHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#F2F5FA"))
+            setBackgroundColor(chromeColor("#F9F9F9", "#1C1C1E"))
             setPadding(dp(12), dp(6), dp(10), dp(6))
             minimumHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(
@@ -1285,7 +1305,7 @@ class AccountWebActivity : AppCompatActivity() {
 
         popupDomainLabel = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#111827"))
+            setTextColor(chromeColor("#000000", "#FFFFFF"))
             textSize = 13f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1304,6 +1324,7 @@ class AccountWebActivity : AppCompatActivity() {
             }
         }
 
+        styleChromeButton(closePopupBtn)
         popupHeader.addView(popupDomainLabel)
         popupHeader.addView(closePopupBtn)
 
@@ -1325,9 +1346,9 @@ class AccountWebActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(8), dp(8))
             elevation = dp(6).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
+                setColor(chromeColor("#FFFFFF", "#1C1C1E"))
                 cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.parseColor("#CBD5E1"))
+                setStroke(dp(1), chromeColor("#D1D1D6", "#38383A"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1340,7 +1361,7 @@ class AccountWebActivity : AppCompatActivity() {
 
         downloadBannerText = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#111827"))
+            setTextColor(chromeColor("#000000", "#FFFFFF"))
             textSize = 12.5f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -2002,7 +2023,7 @@ class AccountWebActivity : AppCompatActivity() {
                         }
                     }
                 }
-                uiHandler.postDelayed(this, 4500L)
+                uiHandler.postDelayed(this, 12000L)
             }
         }
         identityProbeRunnable = task
@@ -2143,6 +2164,8 @@ class AccountWebActivity : AppCompatActivity() {
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                cacheMode = WebSettings.LOAD_DEFAULT
+                offscreenPreRaster = true
                 val cleanUa = sanitizeAndroidUserAgent(userAgentString)
                 if (cleanUa != userAgentString) {
                     userAgentString = cleanUa
@@ -2862,7 +2885,7 @@ class AccountWebActivity : AppCompatActivity() {
         cancelDownloadBannerTimer()
         downloadBannerText.text = text
         downloadBannerText.setTextColor(
-            Color.parseColor(if (isError) "#B91C1C" else "#111827")
+            if (isError) chromeColor("#FF3B30", "#FF453A") else chromeColor("#000000", "#FFFFFF")
         )
         downloadOpenBtn.visibility = if (canOpen) View.VISIBLE else View.GONE
         downloadDirBtn.visibility = if (showDir) View.VISIBLE else View.GONE
