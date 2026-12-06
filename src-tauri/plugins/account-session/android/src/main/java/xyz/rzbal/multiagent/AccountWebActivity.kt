@@ -1218,9 +1218,14 @@ class AccountWebActivity : AppCompatActivity() {
         btn.setTextColor(chromeColor("#007AFF", "#0A84FF"))
         btn.background = GradientDrawable().apply {
             setColor(chromeColor("#E9E9EE", "#2C2C2E"))
-            cornerRadius = dp(10).toFloat()
+            cornerRadius = dp(12).toFloat()
         }
         btn.stateListAnimator = null
+        btn.minHeight = 0
+        btn.minimumHeight = 0
+        btn.setPadding(0, 0, 0, 0)
+        btn.includeFontPadding = false
+        btn.gravity = Gravity.CENTER
     }
 
     private fun buildNativeHierarchy() {
@@ -1300,6 +1305,8 @@ class AccountWebActivity : AppCompatActivity() {
 
         styleChromeButton(backBtn)
         styleChromeButton(refreshBtn)
+        backBtn.layoutParams = LinearLayout.LayoutParams(dp(44), dp(36))
+        refreshBtn.layoutParams = LinearLayout.LayoutParams(dp(44), dp(36))
         topBar.addView(backBtn)
         topBar.addView(headerTitleView)
         topBar.addView(refreshBtn)
