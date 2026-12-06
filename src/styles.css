@@ -10702,3 +10702,11 @@ body { background: var(--stage-bg); }
   width: 42px !important;
   height: 42px !important;
 }
+
+/* Bottom nav a bit lower; Me content at the same top height as Messages */
+.wx-mobile .mobile-bottom-nav {
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.wx-mobile .me-scroll-content {
+  padding-top: 0 !important;
+}

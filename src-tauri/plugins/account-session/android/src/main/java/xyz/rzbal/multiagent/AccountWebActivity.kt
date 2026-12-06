@@ -2071,16 +2071,13 @@ class AccountWebActivity : AppCompatActivity() {
                     if ((curHost == "today.ai" || curHost.endsWith(".today.ai")) &&
                         !curPath.contains("login") && !curPath.contains("signin")
                     ) {
-                        val cookies = runCatching {
-                            CookieManager.getInstance().getCookie(curUrl).orEmpty()
-                        }.getOrDefault("")
-                        if (cookies.length > 30) {
-                            AccountSessionCoordinator.emitIdentityDetected(
-                                spec,
-                                capturedIdentityHint?.takeIf { it.isNotBlank() } ?: "Today",
-                                null, null, null, null,
-                            )
-                        }
+                        // A live non-login today.ai page is proof of a working
+                        // session (logged-out visits redirect to /login).
+                        AccountSessionCoordinator.emitIdentityDetected(
+                            spec,
+                            capturedIdentityHint?.takeIf { it.isNotBlank() } ?: "Today",
+                            null, null, null, null,
+                        )
                     }
                 }
                 val popup = popupWebView
