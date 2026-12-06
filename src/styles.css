@@ -10609,3 +10609,74 @@ body { background: var(--stage-bg); }
 :root[data-theme="dark"] .wx-chat-filter-pill.active { background: #0a84ff; }
 .wx-mobile .mobile-nav-item.active,
 .wx-mobile .mobile-tab.active { color: var(--wx-mob-accent); }
+
+/* ===== iOS UI overhaul (mobile) ===== */
+.wx-mobile .wx-mob-header { height: 58px; padding: 6px 16px 2px; }
+.wx-mobile .wx-mob-header .mobile-im-title {
+  font-size: 28px; font-weight: 800; letter-spacing: -0.02em;
+}
+.wx-mobile .mobile-plus-btn {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: var(--wx-mob-search-bg); color: var(--wx-mob-accent);
+  border: none;
+}
+.wx-mobile .wx-mob-search-bar {
+  margin: 6px 16px 10px; height: 40px; border-radius: 14px;
+  background: var(--wx-mob-search-bg);
+}
+.wx-mobile .wx-chat-filter-bar { padding: 2px 16px 12px; gap: 8px; }
+.wx-mobile .wx-chat-filter-pill {
+  padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 600;
+  background: var(--wx-mob-search-bg); border: none; color: var(--wx-mob-text);
+}
+.wx-mobile .wx-chat-filter-pill.active { background: var(--wx-mob-accent); color: #fff; }
+.wx-mobile .mobile-im-scroll { padding: 0 16px 110px; }
+.wx-mobile .account-row,
+.wx-mobile .group-row {
+  background: var(--wx-mob-surface); border: none; border-radius: 20px;
+  margin: 0 0 10px; padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+:root[data-theme="dark"] .wx-mobile .account-row,
+:root[data-theme="dark"] .wx-mobile .group-row { box-shadow: none; }
+.wx-mobile .avatar { border-radius: 14px; }
+.wx-mobile .mobile-bottom-nav {
+  position: fixed; left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  border-radius: 28px; border: 1px solid var(--wx-mob-divider);
+  background: var(--wx-mob-bar);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.18);
+  padding: 8px 12px;
+}
+.wx-mobile .mobile-nav-item { border-radius: 20px; padding: 6px 0 4px; }
+.wx-mobile .mobile-nav-item.active { background: var(--wx-mob-search-bg); }
+.wx-mobile .me-scroll-content { padding: 6px 16px 110px; }
+.wx-mobile .me-profile-card {
+  border-radius: 24px; padding: 20px; background: var(--wx-mob-surface); border: none;
+}
+.wx-mobile .me-section {
+  border-radius: 20px; overflow: hidden; background: var(--wx-mob-surface); border: none;
+}
+.wx-mobile .me-cell { padding: 15px 16px; }
+.wx-mobile .me-cell-icon {
+  width: 34px; height: 34px; border-radius: 9px;
+  background: var(--wx-mob-accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.wx-mobile .me-section-title {
+  font-size: 13px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--wx-mob-sub); margin: 22px 4px 8px;
+}
+.wx-mobile .btn { border-radius: 14px; padding: 12px 20px; font-weight: 600; }
+.wx-mobile .modal-card { border-radius: 26px; }
+.wx-mobile .qq-section {
+  background: var(--wx-mob-surface); border-radius: 20px;
+  margin: 0 0 12px; padding: 6px 10px; border: none;
+}
+.wx-mobile .wx-chat-row {
+  background: var(--wx-mob-surface); border: none; border-radius: 20px;
+  margin: 0 0 10px; padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+:root[data-theme="dark"] .wx-mobile .wx-chat-row { box-shadow: none; }
+.wx-mobile .wx-chat-avatar, .wx-mobile .wx-chat-avatar img { border-radius: 14px; }
+.wx-mobile .wx-chat-name { font-size: 16px; font-weight: 700; }

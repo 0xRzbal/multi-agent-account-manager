@@ -18,3 +18,18 @@ const updatedStrings = strings.replace(
 if (updatedStrings !== strings) {
   writeFileSync(stringsPath, updatedStrings);
 }
+
+// Launcher tap should land on the Messages list, not reopen the last
+// account chat: clear the task stack back to MainActivity on launch.
+const manifestPath = new URL("../src-tauri/gen/android/app/src/main/AndroidManifest.xml", import.meta.url);
+try {
+  const manifest = readFileSync(manifestPath, "utf8");
+  const patched = manifest.replace(
+    /(<activity[^>]*android:name="\.MainActivity"[^>]*?)(\s*\/?>)/,
+    (match, opening, closing) =>
+      opening.includes("clearTaskOnLaunch")
+        ? match
+        : `${opening} android:clearTaskOnLaunch="true"${closing}`,
+  );
+  if (patched !== manifest) writeFileSync(manifestPath, patched);
+} catch {}

@@ -17,7 +17,7 @@
             android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <activity
             android:name="xyz.rzbal.multiagent.QrScannerActivity"
             android:configChanges="orientation|keyboardHidden|screenSize"

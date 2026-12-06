@@ -38,6 +38,7 @@ jobs:
           workspaces: ./src-tauri -> target
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
+      - run: node scripts/sync-android-resources.mjs
       - name: Build release APK
         run: |
           ok=0
