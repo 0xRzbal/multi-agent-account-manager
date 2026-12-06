@@ -5309,7 +5309,7 @@ impl SessionManager {
           &acc.alias,
           &provider_label,
           "logged_out",
-          "登录态已失效，请在看板中重新登录或切换其他可用账号",
+          "Session expired. Sign in again from the dashboard, or switch to another available account.",
         )
         .await;
       return;
@@ -5325,7 +5325,7 @@ impl SessionManager {
           &acc.alias,
           &provider_label,
           "quota_depleted",
-          "当前账号额度已耗尽，建议在看板中一键切换到其他可用账号",
+          "This account has used up its quota. Switch to another available account from the dashboard.",
         )
         .await;
     } else {

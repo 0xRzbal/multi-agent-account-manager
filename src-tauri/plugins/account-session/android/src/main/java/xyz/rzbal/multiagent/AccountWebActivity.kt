@@ -738,7 +738,7 @@ class AccountWebActivity : AppCompatActivity() {
                   }
                   return false;
                 };
-                const hasChatComposer = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]')).some((el) => {
+                const hasChatComposer = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], input[placeholder*="Chat with" i]')).some((el) => {
                   if (el.disabled || el.readOnly) return false;
                   const r = el.getBoundingClientRect();
                   return r.width > 120 && r.height > 20;
