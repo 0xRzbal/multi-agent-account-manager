@@ -6617,9 +6617,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
   const extCount = (state.externalAgents ?? []).length;
 
   return `
-    <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("Me")}</div>
-    </div>
+
     <div class="mobile-im-scroll">
       <div class="me-scroll-content">
         <div class="me-profile-card">

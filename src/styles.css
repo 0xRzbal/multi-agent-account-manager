@@ -10600,3 +10600,6 @@ body { background: var(--stage-bg); }
   box-sizing: border-box;
 }
 .wx-mobile .mobile-search-input { flex: 1; min-width: 0; }
+
+/* Me page top spacing without header */
+.wx-mobile .me-scroll-content { padding-top: calc(10px + env(safe-area-inset-top)) !important; }
