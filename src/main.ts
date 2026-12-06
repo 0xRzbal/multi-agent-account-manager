@@ -3041,7 +3041,7 @@ function renderDesktopDetailDrawer(
   const lightweight = usesNativeDirectStage(acc);
   const presence = resolveAccountPresence(state, acc);
   const canToggleLightweight =
-    (acc.providerId === "hark" || acc.providerId === "muse") &&
+    acc.providerId === "muse" &&
     (acc.authState === "authenticated" || Boolean(acc.lightweightChat));
 
   return `
@@ -3160,7 +3160,7 @@ function renderDesktopStageArea(
         ? t("Dedicated proxy")
         : "";
     const supportsLightweight =
-      (activeAcc.providerId === "hark" || activeAcc.providerId === "muse") &&
+      activeAcc.providerId === "muse" &&
       (activeAcc.authState === "authenticated" || Boolean(activeAcc.lightweightChat));
     const modeHtml = supportsLightweight
       ? `
@@ -6059,7 +6059,7 @@ function renderAccountRowHtml(
           <div class="account-alias-row">
             <span class="account-alias" title="${escapeHtml(localizeAccountAlias(acc.alias))}">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
             ${proxyBadgeHtml}
-            ${(acc.providerId === "hark" || acc.providerId === "muse" || acc.providerId === "dot") && acc.lightweightChat ? `<span class="proxy-badge lightweight-pill" title="${tHtml("Lightweight chat enabled")}">${tHtml("Light")}</span>` : ""}
+            ${(acc.providerId === "muse" || acc.providerId === "dot") && acc.lightweightChat ? `<span class="proxy-badge lightweight-pill" title="${tHtml("Lightweight chat enabled")}">${tHtml("Light")}</span>` : ""}
             ${shortcutHint}
             ${timezoneBadgeHtml}
             ${alertBadgeHtml}
@@ -6755,7 +6755,7 @@ function usesNativeDirectStage(acc: AccountRecord | undefined): boolean {
   if (acc.authState !== "authenticated") return false;
   return (
     acc.providerId === "cue" ||
-    ((acc.providerId === "hark" || acc.providerId === "muse") && Boolean(acc.lightweightChat))
+    (acc.providerId === "muse" && Boolean(acc.lightweightChat))
   );
 }
 

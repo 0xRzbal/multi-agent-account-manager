@@ -11571,10 +11571,13 @@ impl SessionManager {
     raw_uuid: &str,
     enabled: bool,
   ) -> Result<ManagerSnapshot, String> {
-    let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
-    let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
-    if !provider_id.is_hark() && !provider_id.is_muse() && !provider_id.is_dot() {
-      return Err("仅 Hark、Muse 与 Dot 账号支持切换原生轻量单聊模式".to_string());
+    let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "Invalid provider".to_string())?;
+    let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "Invalid account UUID".to_string())?;
+    if provider_id.is_hark() {
+      return Err("Direct chat is not available for Today. Use Web mode.".to_string());
+    }
+    if !provider_id.is_muse() && !provider_id.is_dot() {
+      return Err("Only Muse and Dot accounts support native lightweight direct chat".to_string());
     }
     let key = AccountKey {
       provider_id: provider_id.clone(),

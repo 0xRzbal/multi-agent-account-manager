@@ -122,7 +122,7 @@ async fn copy_account_cookie(
   uuid: String,
 ) -> Result<(), String> {
   if webview.label() != "manager" {
-    return Err("仅账号管理页可以复制 Cookie".to_string());
+    return Err("Cookies can only be copied from the account manager page".to_string());
   }
   mgr.copy_account_cookie(&app, &provider_id, &uuid).await
 }
@@ -137,7 +137,7 @@ async fn import_account_cookies(
   raw_cookies: String,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
-    return Err("仅账号管理页可以导入 Cookie".to_string());
+    return Err("Cookies can only be imported from the account manager page".to_string());
   }
   mgr
     .import_account_cookies(&app, &provider_id, &uuid, &raw_cookies)

@@ -10699,3 +10699,14 @@ body { background: var(--stage-bg); }
   width: 21px !important;
   height: 21px !important;
 }
+
+/* Comfort motion: one gentle fade on view switch, nothing else */
+.wx-mobile .mobile-im-scroll,
+.wx-mobile .mobile-me-scroll {
+  animation: mobFadeIn .15s ease-out both;
+}
+@keyframes mobFadeIn { from { opacity: .4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .wx-mobile .mobile-im-scroll,
+  .wx-mobile .mobile-me-scroll { animation: none; }
+}

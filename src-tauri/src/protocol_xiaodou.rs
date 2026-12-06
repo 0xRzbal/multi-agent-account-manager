@@ -349,7 +349,7 @@ pub async fn fetch_account_status(
   };
   let status = resp.status().as_u16();
   if status == 401 || status == 403 {
-    return ProtocolOutcome::NeedsAuth(format!("小豆登录态已失效 (HTTP {status})"));
+    return ProtocolOutcome::NeedsAuth(format!("Xiaodou session expired (HTTP {status})"));
   }
   let info_val: Value = match resp.json().await {
     Ok(v) => v,
@@ -368,7 +368,7 @@ pub async fn fetch_account_status(
     .unwrap_or("")
     .to_string();
   if !msg.eq_ignore_ascii_case("success") || user_id.is_empty() {
-    return ProtocolOutcome::NeedsAuth("小豆登录态已失效，请重新登录或导入 Cookie".to_string());
+    return ProtocolOutcome::NeedsAuth("Xiaodou session expired. Sign in again or import cookies.".to_string());
   }
 
   let name = data
@@ -486,7 +486,7 @@ async fn pull_recent_conv(
     .and_then(|v| v.as_i64())
     .unwrap_or(0);
   if status_code == 710012001 || status_code == 710012002 {
-    return ProtocolOutcome::NeedsAuth(format!("小豆登录态已失效 ({status_code})"));
+    return ProtocolOutcome::NeedsAuth(format!("Xiaodou session expired ({status_code})"));
   }
   if status_code != 0 {
     let msg = val
@@ -989,7 +989,7 @@ pub async fn send_and_stream_reply(
   if status >= 400 {
     let err_body = resp.text().await.unwrap_or_default();
     if err_body.contains("710012001") {
-      return ProtocolOutcome::NeedsAuth("小豆登录态已失效 (710012001)".to_string());
+      return ProtocolOutcome::NeedsAuth("Xiaodou session expired (710012001)".to_string());
     }
     return ProtocolOutcome::FallbackWebView(format!(
       "小豆对话请求异常 (HTTP {status}): {}",
@@ -1067,7 +1067,7 @@ pub async fn send_and_stream_reply(
 
   if let Some(code) = acc.error_code {
     if code == 710012001 || code == 710012002 {
-      return ProtocolOutcome::NeedsAuth(format!("小豆登录态已失效 ({code})"));
+      return ProtocolOutcome::NeedsAuth(format!("Xiaodou session expired ({code})"));
     }
   }
   if let Some(ref err_msg) = acc.error_msg {
