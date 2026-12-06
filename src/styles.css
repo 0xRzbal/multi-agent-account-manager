@@ -10673,3 +10673,20 @@ body { background: var(--stage-bg); }
 .wx-mobile .me-scroll-content {
   padding-top: env(safe-area-inset-top, 0px) !important;
 }
+
+/* Compact account cards: more accounts visible at once */
+.wx-mobile .wx-mob-chat-row {
+  padding: 9px 12px !important;
+  min-height: 0 !important;
+  gap: 10px !important;
+}
+.wx-mobile .wx-mob-chat-row .wx-mob-chat-name {
+  font-size: 14.5px !important;
+}
+.wx-mobile .wx-mob-chat-row .wx-mob-chat-preview {
+  font-size: 12.5px !important;
+  margin-top: 1px !important;
+}
+.wx-mobile .wx-mob-chat-list {
+  gap: 6px !important;
+}
