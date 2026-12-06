@@ -1000,6 +1000,14 @@ function cycleThemeMode(): void {
 }
 
 applyTheme();
+// Auto-check usage limits every 5 minutes while visible
+window.setInterval(async () => {
+  if (document.visibilityState !== "visible") return;
+  try {
+    snapshot = await invoke<ManagerSnapshot>("trigger_quota_sync");
+    rerenderPreservingScroll();
+  } catch { /* keep last snapshot */ }
+}, 5 * 60 * 1000);
 // Haptic feedback + pull-to-refresh + swipe-to-pin (mobile)
 document.addEventListener("click", (ev) => {
   const el = ev.target as HTMLElement;
