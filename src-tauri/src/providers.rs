@@ -168,15 +168,15 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
     ProviderSpec {
       info: ProviderInfo {
         id: ProviderId::hark(),
-        name: "Hark".to_string(),
-        short_name: "Hark".to_string(),
+        name: "Today".to_string(),
+        short_name: "Today".to_string(),
         enabled: true,
         status_text: "Enabled".to_string(),
-        entry_url: "https://app.hark.com/".to_string(),
-        homepage_url: "https://hark.com/".to_string(),
+        entry_url: "https://today.ai/".to_string(),
+        homepage_url: "https://today.ai/".to_string(),
         callback_origins: vec![
-          "https://app.hark.com".to_string(),
-          "https://hark.com".to_string(),
+          "https://today.ai".to_string(),
+          "https://www.today.ai".to_string(),
         ],
         verified_methods: vec![
           "email".to_string(),
@@ -186,8 +186,8 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         is_custom: false,
       },
       allowed_hosts: vec![
-        "app.hark.com".to_string(),
-        "hark.com".to_string(),
+        "today.ai".to_string(),
+        "www.today.ai".to_string(),
         "appleid.apple.com".to_string(),
         "idmsa.apple.com".to_string(),
       ],
