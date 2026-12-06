@@ -1218,7 +1218,7 @@ class AccountWebActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(chromeColor("#F9F9F9", "#1C1C1E"))
             setPadding(dp(10), dp(6), dp(12), dp(6))
-            minimumHeight = dp(52)
+            minimumHeight = dp(44)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1226,7 +1226,10 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         backBtn = Button(this).apply {
-            textSize = 13f
+            textSize = 22f
+            minWidth = dp(40)
+            minimumWidth = dp(40)
+            setPadding(dp(6), dp(2), dp(6), dp(4))
             isAllCaps = false
             setOnClickListener {
                 if (popupWebView != null) {
@@ -1251,7 +1254,10 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         refreshBtn = Button(this).apply {
-            textSize = 13f
+            textSize = 18f
+            minWidth = dp(40)
+            minimumWidth = dp(40)
+            setPadding(dp(6), dp(2), dp(6), dp(4))
             isAllCaps = false
             setOnClickListener {
                 val target = popupWebView ?: mainWebView
@@ -1476,8 +1482,10 @@ class AccountWebActivity : AppCompatActivity() {
         currentSpec = spec
         activeSessionGeneration.incrementAndGet()
         mainInputEnabled = false
-        backBtn.text = AccountSessionLanguage.text("← 账号", "← Accounts")
-        refreshBtn.text = AccountSessionLanguage.text("刷新", "Refresh")
+        backBtn.text = "‹"
+        backBtn.contentDescription = "Accounts"
+        refreshBtn.text = "↻"
+        refreshBtn.contentDescription = "Refresh"
         closePopupBtn.text = AccountSessionLanguage.text("关闭认证", "Close")
         downloadOpenBtn.text = AccountSessionLanguage.text("打开", "Open")
         downloadDirBtn.text = AccountSessionLanguage.text("下载目录", "Downloads")
