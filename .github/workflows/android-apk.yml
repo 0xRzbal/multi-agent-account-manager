@@ -39,8 +39,6 @@ jobs:
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
       - run: node scripts/sync-android-resources.mjs
-      - name: Verify clearTaskOnLaunch patched
-        run: grep -q 'clearTaskOnLaunch' src-tauri/gen/android/app/src/main/AndroidManifest.xml
       - name: Build release APK
         run: |
           ok=0

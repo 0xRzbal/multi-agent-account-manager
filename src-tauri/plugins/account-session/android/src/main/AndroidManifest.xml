@@ -13,7 +13,6 @@
     <application android:networkSecurityConfig="@xml/maam_network_security_config">
         <activity
             android:name="xyz.rzbal.multiagent.AccountWebActivity"
-            android:excludeFromRecents="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:exported="false"

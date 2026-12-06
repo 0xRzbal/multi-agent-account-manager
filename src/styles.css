@@ -10475,33 +10475,6 @@ body { background: var(--stage-bg); }
 .wx-mobile .mini-quota-fill { background: #0a84ff !important; }
 .wx-mobile .wx-presence-dot.online { background: #0a84ff !important; }
 
-/* Motion: tab transitions, press feedback, modal pop */
-@keyframes mobTabIn { from { opacity: 0; transform: translateY(10px) scale(.995); } to { opacity: 1; transform: none; } }
-@keyframes mobCardIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@keyframes mobPopIn { from { opacity: 0; transform: scale(.94) translateY(8px); } to { opacity: 1; transform: none; } }
-.wx-mobile .mobile-im-scroll,
-.wx-mobile .mobile-me-scroll { animation: mobTabIn .32s cubic-bezier(.22,1,.36,1) both; }
-.wx-mobile .wx-mob-chat-row { animation: mobCardIn .4s cubic-bezier(.22,1,.36,1) both; transition: transform .16s ease, background .2s ease; }
-.wx-mobile .wx-mob-chat-row:nth-child(2) { animation-delay: .04s; }
-.wx-mobile .wx-mob-chat-row:nth-child(3) { animation-delay: .08s; }
-.wx-mobile .wx-mob-chat-row:nth-child(4) { animation-delay: .12s; }
-.wx-mobile .wx-mob-chat-row:nth-child(5) { animation-delay: .16s; }
-.wx-mobile .wx-mob-chat-row:active { transform: scale(.975); }
-.wx-mobile .wx-mob-tab { transition: color .25s ease, background .3s cubic-bezier(.22,1,.36,1), transform .16s ease; }
-.wx-mobile .wx-mob-tab:active { transform: scale(.92); }
-.wx-mobile .wx-mob-tab svg { transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
-.wx-mobile .wx-mob-tab.active svg { transform: translateY(-1px) scale(1.12); }
-.wx-mobile .mobile-me-cell,
-.wx-mobile .mobile-me-section { animation: mobCardIn .4s cubic-bezier(.22,1,.36,1) both; }
-.wx-mobile .mobile-me-cell { transition: transform .16s ease, background .2s ease; }
-.wx-mobile .mobile-me-cell:active { transform: scale(.98); }
-.modal-card, .wx-modal-card { animation: mobPopIn .3s cubic-bezier(.22,1,.36,1) both; }
-.btn, .filter-chip, .mobile-filter-chip { transition: transform .16s ease, background .2s ease, color .2s ease; }
-.btn:active, .filter-chip:active { transform: scale(.96); }
-@media (prefers-reduced-motion: reduce) {
-  .wx-mobile *, .modal-card { animation: none !important; transition: none !important; }
-}
-
 /* Card container was painting square white box behind rounded rows */
 .wx-mobile .wx-mob-chat-list {
   background: transparent !important;

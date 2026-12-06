@@ -1163,15 +1163,6 @@ class AccountWebActivity : AppCompatActivity() {
     override fun onPause() {
         // Keep probe loop alive so reply-finished can notify in background.
         super.onPause()
-        // Standby on Messages: when app leaves foreground and no reply is
-        // generating, close account page back to the list.
-        uiHandler.postDelayed({
-            if (!isFinishing && !isChangingConfigurations &&
-                !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            ) {
-                returnToAccountList()
-            }
-        }, 500L)
     }
 
     override fun onDestroy() {
