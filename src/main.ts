@@ -10071,6 +10071,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     menuEl: HTMLElement | null,
     onDraftChange: (nextVal: string) => void
   ): { isOpen: () => boolean; handleKeyDown: (ev: KeyboardEvent) => boolean } => {
+    void inputEl; void menuEl; void onDraftChange;
+    return { isOpen: () => false, handleKeyDown: () => false };
     const templates = state.promptTemplates ?? [];
     let activeStart = -1;
     let activeIdx = 0;
