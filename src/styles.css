@@ -10619,3 +10619,19 @@ body { background: var(--stage-bg); }
   border-radius: 16px !important;
   padding: 12px 16px !important;
 }
+
+/* Filter pills row: fully rounded, even top/bottom spacing */
+.wx-mobile .wx-chat-filter-bar.is-mobile {
+  padding: 10px 16px !important;
+  gap: 8px !important;
+  align-items: center !important;
+}
+.wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill {
+  border-radius: 999px !important;
+  height: 34px !important;
+  padding: 0 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1 !important;
+}

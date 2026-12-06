@@ -1603,6 +1603,7 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
     const isPrimary =
       host === 'muse.ai' || host.endsWith('.muse.ai') ||
       host === 'app.hark.com' || host.endsWith('.hark.com') ||
+      host === 'today.ai' || host.endsWith('.today.ai') ||
       host === 'cue.im' || host.endsWith('.cue.im') ||
       host === 'manus.im' || host.endsWith('.manus.im') ||
       host === 'doubao.com' || host.endsWith('.doubao.com');

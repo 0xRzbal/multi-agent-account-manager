@@ -691,7 +691,7 @@ class AccountWebActivity : AppCompatActivity() {
                 const customBase = isCustom ? baseDomain(customHost) : '';
                 const isPrimary = isCustom
                   ? (matchesDomain(host, customHost) || matchesDomain(host, customBase))
-                  : (host === 'muse.ai' || host.endsWith('.muse.ai') || host === 'app.hark.com' || host.endsWith('.hark.com') || host === 'cue.im' || host.endsWith('.cue.im') || host === 'manus.im' || host.endsWith('.manus.im') || host === 'doubao.com' || host.endsWith('.doubao.com'));
+                  : (host === 'muse.ai' || host.endsWith('.muse.ai') || host === 'app.hark.com' || host.endsWith('.hark.com') || host === 'today.ai' || host.endsWith('.today.ai') || host === 'cue.im' || host.endsWith('.cue.im') || host === 'manus.im' || host.endsWith('.manus.im') || host === 'doubao.com' || host.endsWith('.doubao.com'));
                 const isExternalLoginHost =
                   host === 'meta.com' || host.endsWith('.meta.com') ||
                   host === 'facebook.com' || host.endsWith('.facebook.com') ||
@@ -717,6 +717,16 @@ class AccountWebActivity : AppCompatActivity() {
                 const makeLoading = () => JSON.stringify({ auth: false, loggedOut: false, typed, email: '' });
                 if (document.readyState === 'loading') {
                   return makeLoading();
+                }
+                if (host === 'today.ai' || host.endsWith('.today.ai')) {
+                  const lastClick = window.__maamContinueClickAt || 0;
+                  if (Date.now() - lastClick > 8000) {
+                    const cand = Array.from(document.querySelectorAll('a, button, [role="button"], div, span')).find((el) => (el.innerText || '').trim() === 'Continue in your browser');
+                    if (cand) {
+                      window.__maamContinueClickAt = Date.now();
+                      cand.click();
+                    }
+                  }
                 }
                 const loginInputs = document.querySelectorAll('input[type="email"], input[type="password"], input[autocomplete="one-time-code"], input[placeholder*="邮箱"], input[placeholder*="手机"], input[placeholder*="email" i], input[placeholder*="phone" i]');
                 const hasVisibleLoginInput = () => {
