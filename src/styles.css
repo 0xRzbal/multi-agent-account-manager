@@ -10603,3 +10603,11 @@ body { background: var(--stage-bg); }
 
 /* Me page top spacing without header */
 .wx-mobile .me-scroll-content { padding-top: calc(10px + env(safe-area-inset-top)) !important; }
+
+/* Search pinned to very top, edge to edge */
+.wx-mobile .wx-mob-search-bar {
+  margin: 0 !important;
+  width: 100% !important;
+  border-radius: 0 !important;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px !important;
+}
