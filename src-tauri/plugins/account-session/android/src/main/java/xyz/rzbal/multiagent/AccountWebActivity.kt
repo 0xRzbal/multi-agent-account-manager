@@ -1079,6 +1079,11 @@ class AccountWebActivity : AppCompatActivity() {
                     if (typeof qObj.pct === 'number') qPct = qObj.pct;
                   }
                 }
+                if ((host === 'today.ai' || host.endsWith('.today.ai')) && !typed) {
+                  const ph = document.querySelector('input[placeholder*="Chat with"]');
+                  const m = ph ? (ph.getAttribute('placeholder') || '').match(/Chat with\s+(.+)$/i) : null;
+                  if (m && m[1] && m[1].trim().length >= 2) typed = m[1].trim();
+                }
                 const av = extractAvatar();
                 for (const c of candidates) {
                   const clean = c.toLowerCase();

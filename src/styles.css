@@ -10646,3 +10646,8 @@ body { background: var(--stage-bg); }
 .wx-mobile .me-scroll-content {
   padding-top: calc(2px + env(safe-area-inset-top)) !important;
 }
+
+/* Kill the forced 32px top gap on the mobile shell */
+.mobile-shell {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+}
