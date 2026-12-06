@@ -10590,3 +10590,13 @@ body { background: var(--stage-bg); }
 
 /* Front page: search only, no header */
 .wx-mobile .wx-mob-search-bar { margin-top: calc(10px + env(safe-area-inset-top)) !important; }
+
+/* Search bar full width */
+.wx-mobile .wx-mob-search-bar {
+  margin-left: 16px !important;
+  margin-right: 16px !important;
+  width: auto !important;
+  max-width: none !important;
+  box-sizing: border-box;
+}
+.wx-mobile .mobile-search-input { flex: 1; min-width: 0; }
