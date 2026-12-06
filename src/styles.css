@@ -10635,3 +10635,14 @@ body { background: var(--stage-bg); }
   justify-content: center !important;
   line-height: 1 !important;
 }
+
+/* Push everything to the very top */
+.wx-mobile .wx-mob-search-bar {
+  margin-top: calc(2px + env(safe-area-inset-top)) !important;
+}
+.wx-mobile .wx-chat-filter-bar.is-mobile {
+  padding: 4px 16px 8px !important;
+}
+.wx-mobile .me-scroll-content {
+  padding-top: calc(2px + env(safe-area-inset-top)) !important;
+}
