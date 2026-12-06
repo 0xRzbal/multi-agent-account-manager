@@ -10738,3 +10738,18 @@ body { background: var(--stage-bg); }
 @media (prefers-reduced-motion: reduce) {
   .wx-mobile *, .modal-card { animation: none !important; transition: none !important; }
 }
+
+/* Card container was painting square white box behind rounded rows */
+.wx-mobile .wx-mob-chat-list {
+  background: transparent !important;
+  border: none !important;
+  padding: 4px 16px 110px;
+  gap: 10px;
+}
+.wx-mobile .mobile-im-scroll { padding: 0 !important; }
+.wx-mobile .wx-mob-chat-row { margin: 0 !important; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.wx-mobile .wx-presence-dot { display: none !important; }
+.wx-mobile .mini-quota-fill, .wx-mobile .mini-quota-fill.low, .wx-mobile .mini-quota-fill.empty {
+  background: #007aff !important;
+}
+:root[data-theme="dark"] .wx-mobile .mini-quota-fill { background: #0a84ff !important; }

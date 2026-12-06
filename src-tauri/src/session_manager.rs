@@ -16100,7 +16100,15 @@ impl SessionManager {
     mode: &str,
     effective_dark: bool,
   ) -> Result<(), String> {
-    let _ = effective_dark;
+    {
+      let locked = self.inner.lock().await;
+      if let Some(dir) = locked.store_path.parent() {
+        let _ = std::fs::write(
+          dir.join("app_theme.txt"),
+          if effective_dark { "dark" } else { "light" },
+        );
+      }
+    }
     #[cfg(desktop)]
     {
       let theme = match mode.trim() {

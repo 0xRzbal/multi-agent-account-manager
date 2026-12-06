@@ -1168,9 +1168,17 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
 
-    private fun isNightMode(): Boolean =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+    private fun isNightMode(): Boolean {
+        val saved = runCatching {
+            java.io.File(filesDir, "app_theme.txt").readText().trim()
+        }.getOrNull()
+        return when (saved) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+    }
 
     private fun chromeColor(light: String, dark: String): Int =
         Color.parseColor(if (isNightMode()) dark else light)
