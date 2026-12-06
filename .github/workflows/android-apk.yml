@@ -52,24 +52,24 @@ jobs:
           if [ "$ok" -ne 1 ]; then
             exit 1
           fi
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/ai-account-manager.apk"
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/multi-agent.apk"
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/ai-account-manager.apk"'
+        run: '"$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/multi-agent.apk"'
       - uses: actions/upload-artifact@v7
         with:
           name: android-universal-debug
-          path: ${{ runner.temp }}/ai-account-manager.apk
+          path: ${{ runner.temp }}/multi-agent.apk
           if-no-files-found: error
       - name: Publish APK to android-latest prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view android-latest >/dev/null 2>&1; then
-            gh release upload android-latest "$RUNNER_TEMP/ai-account-manager.apk" --clobber
+            gh release upload android-latest "$RUNNER_TEMP/multi-agent.apk" --clobber
           else
-            gh release create android-latest "$RUNNER_TEMP/ai-account-manager.apk" \
+            gh release create android-latest "$RUNNER_TEMP/multi-agent.apk" \
               --target "$GITHUB_SHA" \
               --prerelease \
-              --title "AI Account Manager — Android APK" \
+              --title "Multi-Agent — Android APK" \
               --notes "Debug-signed universal APK built from ${GITHUB_SHA}. English-only UI, fresh iOS themes, auto-update disabled."
           fi

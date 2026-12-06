@@ -2042,7 +2042,7 @@ async function openCommunityModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="AI Account Manager" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
+  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="Multi-Agent" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
 }
 
 function renderDesktopLeftRail(state: ManagerSnapshot): string {
@@ -2059,7 +2059,7 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
   return `
     <aside class="wx-rail" data-wx-drag="1">
       <div class="wx-rail-drag-spacer" data-wx-drag="1"></div>
-      <div class="wx-rail-brand" data-wx-drag="1" title="${tHtml("AI Account Manager · AI Account Manager")}">
+      <div class="wx-rail-brand" data-wx-drag="1" title="${tHtml("Multi-Agent · Multi-Agent")}">
         ${renderAppLogoSvg("wx-rail-brand-img")}
       </div>
       <nav class="wx-rail-nav" aria-label="${tHtml("Main navigation")}">
@@ -6643,7 +6643,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("AI Account Manager")}</div>
+      <div class="mobile-im-title">${tHtml("Multi-Agent")}</div>
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("Quick menu")}" aria-label="${tHtml("Quick menu")}">${ICON_PLUS}</button>
       </div>
@@ -6872,7 +6872,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
         <div class="me-profile-card">
           ${renderAppLogoSvg("me-profile-logo")}
           <div class="me-profile-meta">
-            <div class="me-profile-name">${tHtml("AI Account Manager")}</div>
+            <div class="me-profile-name">${tHtml("Multi-Agent")}</div>
             <div class="me-profile-sub">${tHtml("Accounts: {0} · Groups: {1} · API/CLI: {2}", state.accounts.length, state.groupChats.length, extCount)}</div>
           </div>
         </div>
@@ -7937,7 +7937,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
                 <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
               </div>
               <div class="placeholder-title">${tHtml("Waiting for Google sign-in in your browser…")}</div>
-              <div class="placeholder-desc">${tHtml("Select a Google account and confirm returning to AI Account Manager to start chatting.")}</div>
+              <div class="placeholder-desc">${tHtml("Select a Google account and confirm returning to Multi-Agent to start chatting.")}</div>
               <div class="progress-track"><div class="progress-bar"></div></div>
               ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
               <div class="cue-stage-actions">
@@ -7981,7 +7981,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
               <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
             </div>
             <div class="placeholder-title">${tHtml("Waiting for sign-in in your browser…")}</div>
-            <div class="placeholder-desc">${tHtml("Choose an account in your browser. Your session will sync when you return to AI Account Manager.")}</div>
+            <div class="placeholder-desc">${tHtml("Choose an account in your browser. Your session will sync when you return to Multi-Agent.")}</div>
             <div class="progress-track"><div class="progress-bar"></div></div>
             ${harkStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(harkStageError))}</div>` : ""}
             <div class="cue-stage-actions">

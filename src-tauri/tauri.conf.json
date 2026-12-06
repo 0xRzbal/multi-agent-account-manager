@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI Account Manager",
+  "productName": "Multi-Agent",
   "version": "0.5.1",
   "identifier": "com.ldjx.accountmanager",
   "build": {

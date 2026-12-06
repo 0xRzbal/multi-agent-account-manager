@@ -11,7 +11,7 @@ function loadLanguage(): AppLanguage {
 
 let language = loadLanguage();
 document.documentElement.lang = language;
-document.title = "AI Account Manager";
+document.title = "Multi-Agent";
 
 export function getLanguage(): AppLanguage {
   return language;
@@ -20,7 +20,7 @@ export function getLanguage(): AppLanguage {
 export function setLanguage(_next: AppLanguage): void {
   language = "en";
   document.documentElement.lang = "en";
-  document.title = "AI Account Manager";
+  document.title = "Multi-Agent";
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
   } catch {
@@ -58,12 +58,12 @@ export function tHtml(source: string, ...values: MessageValue[]): string {
 const CJK_RE = /[\u4e00-\u9fff]/;
 
 const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
-  "叠号": "AI Account Manager",
-  "系统通知权限未授予，请在系统设置中允许「叠号」发送通知": "Notification permission not granted. Allow AI Account Manager to send notifications in system settings",
-  "等待浏览器授权超过 10 分钟；若稍后在浏览器点击「打开叠号」，仍会自动完成写入": "Browser authorization timed out after 10 minutes. If you later click \u201cOpen AI Account Manager\u201d in the browser, it will still finish automatically",
-  "等待浏览器授权超过 10 分钟，请在完成登录后回到「叠号」或粘贴 Token": "Browser authorization timed out after 10 minutes. Return to AI Account Manager after signing in, or paste a token",
-  "回调缺少授权码或 state 不匹配，请返回「叠号」重新发起登录。": "Callback is missing the authorization code or the state does not match. Return to AI Account Manager and sign in again.",
-  "已完成 ChatGPT Dot 凭据同步，请返回「叠号」继续对话。": "ChatGPT Dot credentials synced. Return to AI Account Manager to continue chatting.",
+  "叠号": "Multi-Agent",
+  "系统通知权限未授予，请在系统设置中允许「叠号」发送通知": "Notification permission not granted. Allow Multi-Agent to send notifications in system settings",
+  "等待浏览器授权超过 10 分钟；若稍后在浏览器点击「打开叠号」，仍会自动完成写入": "Browser authorization timed out after 10 minutes. If you later click \u201cOpen Multi-Agent\u201d in the browser, it will still finish automatically",
+  "等待浏览器授权超过 10 分钟，请在完成登录后回到「叠号」或粘贴 Token": "Browser authorization timed out after 10 minutes. Return to Multi-Agent after signing in, or paste a token",
+  "回调缺少授权码或 state 不匹配，请返回「叠号」重新发起登录。": "Callback is missing the authorization code or the state does not match. Return to Multi-Agent and sign in again.",
+  "已完成 ChatGPT Dot 凭据同步，请返回「叠号」继续对话。": "ChatGPT Dot credentials synced. Return to Multi-Agent to continue chatting.",
   "每日上限": "Daily limit",
   "每月上限": "Monthly limit",
   "周限额": "Weekly limit",
