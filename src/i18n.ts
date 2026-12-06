@@ -308,10 +308,31 @@ export function tBackend(source: string): string {
   for (const [re, formatter] of BACKEND_PATTERN_RULES) {
     const match = trimmed.match(re);
     if (match) {
-      return formatter(...match);
+      const out = formatter(...match);
+      if (!CJK_RE.test(out)) {
+        return out;
+      }
+      break;
     }
   }
-  return source;
+  // English-only fork safety net: never surface untranslated Chinese.
+  // Keep ASCII detail (HTTP codes, paths, numbers); otherwise use a
+  // generic English status based on success/failure markers.
+  const ascii = trimmed
+    .replace(/[\u4e00-\u9fff]+/g, " ")
+    .replace(/[，。；：、！？·「」『』（）【】《》“”‘’]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[:\-–—/]+|[:\-–—/]+$/g, "")
+    .trim();
+  const meaningful = /[A-Za-z]{3,}|\d{3,}/.test(ascii);
+  if (/失败|错误|异常|无法|拒绝|失效|超时|不存在|未找到|不支持/.test(trimmed)) {
+    return meaningful ? `Operation failed: ${ascii}` : "Operation failed";
+  }
+  if (/成功|完成|已/.test(trimmed)) {
+    return meaningful ? `Done: ${ascii}` : "Done";
+  }
+  return meaningful ? ascii : "Status updated";
 }
 
 export function tError(err: unknown): string {

@@ -5021,7 +5021,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   }
                 `
             }
-            ${testRes ? `<div id="proxy-test-result" class="proxy-test-box ${testRes.ok ? "ok" : "err"}">${escapeHtml(testRes.message)}</div>` : ""}
+            ${testRes ? `<div id="proxy-test-result" class="proxy-test-box ${testRes.ok ? "ok" : "err"}">${escapeHtml(tBackend(testRes.message))}</div>` : ""}
             <div class="modal-hint">${
               selectedPool
                 ? tHtml("A pinned node is tried first. If all pool nodes fail, the app blocks direct access. Run the test to verify the selected node and exit IP.")
@@ -5546,7 +5546,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             : /timeout|超时/i.test(result.message)
               ? t("Timeout")
               : t("Failed");
-      return `<span class="pool-sub-latency err" title="${escapeHtml(result.message)}">${shortErr}</span>`;
+      return `<span class="pool-sub-latency err" title="${escapeHtml(tBackend(result.message))}">${shortErr}</span>`;
     };
 
     const relayPool = ppModal.relayPoolIdDraft
@@ -5709,7 +5709,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                               ${ppModal.testResults
                                 .map(
                                   (r) =>
-                                    `<div class="pool-test-item ${r.ok ? "ok" : "err"}"><span class="pool-test-url">${escapeHtml(r.proxy)}</span><span>${r.ok ? `${r.latencyMs}ms` : escapeHtml(r.message)}</span></div>`
+                                    `<div class="pool-test-item ${r.ok ? "ok" : "err"}"><span class="pool-test-url">${escapeHtml(r.proxy)}</span><span>${r.ok ? `${r.latencyMs}ms` : escapeHtml(tBackend(r.message))}</span></div>`
                                 )
                                 .join("")}
                             </div>`
@@ -6544,7 +6544,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       ? lastMsg.role === "user"
         ? t("Me: {0}", lastMsg.content)
         : lastMsg.content.trim() ||
-          (lastMsg.status === "error" ? t("[Failed] {0}", lastMsg.error ?? t("Send failed")) : t("Replying…"))
+          (lastMsg.status === "error" ? t("[Failed] {0}", lastMsg.error ? tBackend(lastMsg.error) : t("Send failed")) : t("Replying…"))
       : ext.kind === "openai_api"
         ? ext.model || ext.baseUrl || "OpenAI API"
         : `${ext.command} ${ext.args.join(" ")}`.trim() || t("Local CLI");
@@ -6981,7 +6981,7 @@ function renderDownloadToast(): string {
     ? t("Downloading: {0}", downloadToast.filename)
     : isDone
       ? t("Download complete: {0}", downloadToast.filename)
-      : t("Download failed: {0}{1}", downloadToast.filename, downloadToast.error ? `（${downloadToast.error}）` : "");
+      : t("Download failed: {0}{1}", downloadToast.filename, downloadToast.error ? ` (${tBackend(downloadToast.error)})` : "");
   return `
     <div id="download-toast" class="download-toast ${isFail ? "error" : isDone ? "success" : ""}" role="status" aria-live="polite">
       <span class="download-toast-text" title="${escapeHtml(label)}">${escapeHtml(label)}</span>

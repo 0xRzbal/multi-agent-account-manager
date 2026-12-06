@@ -5367,7 +5367,7 @@ impl SessionManager {
     let payload = AiReplyNotificationPayload {
       kind: "test".to_string(),
       title: "AI Account Manager · Notification test".to_string(),
-      body: "AI 回复通知已启用".to_string(),
+      body: "AI reply notifications enabled".to_string(),
       provider_id: None,
       account_uuid: None,
       group_id: None,
@@ -5392,7 +5392,7 @@ impl SessionManager {
         notif
           .builder()
           .title("AI Account Manager · Notification test")
-          .body("AI 回复通知已启用")
+          .body("AI reply notifications enabled")
           .show()
           .map_err(|e| format!("发送测试通知失败: {e}"))
       })
