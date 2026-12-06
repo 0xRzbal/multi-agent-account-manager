@@ -1477,12 +1477,12 @@ class AccountWebActivity : AppCompatActivity() {
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomInset = maxOf(sysBars.bottom, ime.bottom)
-            topBar.minimumHeight = dp(52) + sysBars.top
+            topBar.minimumHeight = dp(40) + sysBars.top
             topBar.setPadding(
                 dp(10) + sysBars.left,
-                dp(6) + sysBars.top,
+                dp(2) + sysBars.top,
                 dp(12) + sysBars.right,
-                dp(6),
+                dp(2),
             )
             popupHeader.minimumHeight = dp(48) + sysBars.top
             popupHeader.setPadding(
