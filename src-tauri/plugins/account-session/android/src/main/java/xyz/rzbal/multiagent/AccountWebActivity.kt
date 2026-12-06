@@ -651,7 +651,7 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         private const val GENERATING_CHECK_SCRIPT =
-            "(function(){try{return !!document.querySelector('[aria-label*=Stop i],[data-testid*=stop i]');}catch(e){return false;}})()"
+            "(function(){try{if(document.body&&document.body.innerText.indexOf('Something went wrong')>=0){var n=Date.now();if(!window.__maamErrReload||n-window.__maamErrReload>60000){window.__maamErrReload=n;location.reload();}}return !!document.querySelector('[aria-label*=Stop i],[data-testid*=stop i]');}catch(e){return false;}})()"
         private const val IDENTITY_PROBE_SCRIPT = QUOTA_HOOK_INIT_SCRIPT + """
             (() => {
               try {
