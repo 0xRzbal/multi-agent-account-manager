@@ -1507,7 +1507,7 @@ class AccountWebActivity : AppCompatActivity() {
                     "${spec.providerName} · ${spec.alias}"
                 )
             }
-        }, 12000L)
+        }, 6000L)
 
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             AccountSessionCoordinator.emitSessionFailed(
@@ -2073,7 +2073,7 @@ class AccountWebActivity : AppCompatActivity() {
                     }
                     wasGenerating = generating
                 }
-                uiHandler.postDelayed(this, if (wasGenerating) 3000L else 12000L)
+                uiHandler.postDelayed(this, if (wasGenerating) 4000L else 30000L)
             }
         }
         identityProbeRunnable = task

@@ -1001,6 +1001,51 @@ function cycleThemeMode(): void {
 }
 
 applyTheme();
+// Haptic feedback + pull-to-refresh + swipe-to-pin (mobile)
+document.addEventListener("click", (ev) => {
+  const el = ev.target as HTMLElement;
+  if (el.closest(".wx-mob-chat-row, .wx-mob-tab, .me-cell, .filter-chip")) {
+    navigator.vibrate?.(10);
+  }
+}, true);
+let pullStartY: number | null = null;
+document.addEventListener("touchstart", (ev) => {
+  const sc = (ev.target as HTMLElement).closest(".mobile-im-scroll") as HTMLElement | null;
+  pullStartY = sc && sc.scrollTop <= 0 ? ev.touches[0].clientY : null;
+}, { passive: true });
+document.addEventListener("touchend", (ev) => {
+  if (pullStartY !== null && ev.changedTouches[0].clientY - pullStartY > 80) {
+    navigator.vibrate?.(15);
+    rerenderPreservingScroll();
+  }
+  pullStartY = null;
+}, { passive: true });
+let swipeStart: { x: number; row: HTMLElement } | null = null;
+document.addEventListener("touchstart", (ev) => {
+  const row = (ev.target as HTMLElement).closest(".wx-mob-chat-row") as HTMLElement | null;
+  swipeStart = row ? { x: ev.touches[0].clientX, row } : null;
+}, { passive: true });
+document.addEventListener("touchmove", (ev) => {
+  if (!swipeStart) return;
+  const dx = ev.touches[0].clientX - swipeStart.x;
+  if (dx < 0) swipeStart.row.style.transform = `translateX(${Math.max(dx, -72)}px)`;
+}, { passive: true });
+document.addEventListener("touchend", (ev) => {
+  if (!swipeStart) return;
+  const dx = ev.changedTouches[0].clientX - swipeStart.x;
+  const row = swipeStart.row;
+  row.style.transform = "";
+  swipeStart = null;
+  if (dx < -56) {
+    const pid = row.dataset.providerId;
+    const uuid = row.dataset.switchUuid;
+    const gid = row.dataset.selectGroupId;
+    if (pid && uuid) toggleDesktopPin(`account:${pid}:${uuid}`);
+    else if (gid) toggleDesktopPin(`group:${gid}`);
+    navigator.vibrate?.(15);
+    rerenderPreservingScroll();
+  }
+}, { passive: true });
 systemDarkQuery.addEventListener("change", () => {
   if (themeMode === "system") {
     applyTheme();
