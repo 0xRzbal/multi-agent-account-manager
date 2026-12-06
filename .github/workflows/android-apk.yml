@@ -70,6 +70,6 @@ jobs:
             gh release create android-latest "$RUNNER_TEMP/multi-agent.apk" \
               --target "$GITHUB_SHA" \
               --prerelease \
-              --title "Multi-Agent — Android APK" \
+              --title "AI Account Manager — Android APK" \
               --notes "Debug-signed universal APK built from ${GITHUB_SHA}. English-only UI, fresh iOS themes, auto-update disabled."
           fi
