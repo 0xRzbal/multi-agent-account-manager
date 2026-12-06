@@ -12075,7 +12075,7 @@ impl SessionManager {
               ExternalAgentKind::OpenaiApi => {
                 crate::group_transport::execute_openai_api_turn(
                   &ext,
-                  "你是运行在多智能体管理台中的直连单聊助手，请使用清晰结构化的中文或用户语言直接回复。",
+                  "You are a direct-chat assistant in a multi-agent manager. Reply directly in clear, structured English.",
                   &prompt_to_send,
                   |partial| {
                     let _ = prog_tx.send(partial);

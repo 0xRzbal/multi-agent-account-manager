@@ -613,7 +613,7 @@ pub fn default_prompt_templates() -> Vec<PromptTemplate> {
       id: "builtin-tr".to_string(),
       shortcut: "tr".to_string(),
       title: "中英专业翻译".to_string(),
-      content: "请将以下内容自然准确地翻译为简体中文（如原文已是中文则译为地道英文），保留专业术语：\n".to_string(),
+      content: "Translate the following naturally and accurately into English, preserving technical terms:\n".to_string(),
     },
     PromptTemplate {
       id: "builtin-code".to_string(),

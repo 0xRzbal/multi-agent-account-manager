@@ -712,16 +712,15 @@ async fn set_app_language(
   }
   let english = match language.as_str() {
     "en" => true,
-    "zh-CN" => false,
     _ => return Err("Unsupported app language".to_string()),
   };
 
   #[cfg(desktop)]
   {
     let (toggle, quit, tooltip) = if english {
-      ("Show / Hide Window", "Quit 叠号", "叠号 · AI Account Manager")
+      ("Show / Hide Window", "Quit AI Account Manager", "AI Account Manager")
     } else {
-      ("显示 / 隐藏窗口", "退出叠号", "叠号 · AI 助手账号切换器")
+      ("Show / Hide Window", "Quit AI Account Manager", "AI Account Manager")
     };
     let items = app.state::<TrayItems>();
     items.toggle.set_text(toggle).map_err(|err| err.to_string())?;
@@ -1734,8 +1733,8 @@ async fn reset_site_adapter_overrides(
 }
 
 #[tauri::command]
-async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
-  updater::check_for_updates(&app).await
+async fn check_for_updates(_app: AppHandle) -> Result<UpdateCheckResult, String> {
+  Err("Updates are disabled in this fork".to_string())
 }
 
 #[tauri::command]
@@ -1743,7 +1742,7 @@ async fn download_and_install_update(
   app: AppHandle,
   request: InstallUpdateRequest,
 ) -> Result<InstallUpdateOutcome, String> {
-  updater::download_and_install_update(&app, request).await
+  { let _ = (&app, &request); Err("Updates are disabled in this fork".to_string()) }
 }
 
 #[tauri::command]
@@ -1890,9 +1889,9 @@ pub fn run() {
         use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
         use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-        let toggle_item = MenuItem::with_id(app, "tray_toggle", "显示 / 隐藏窗口", true, None::<&str>)?;
+        let toggle_item = MenuItem::with_id(app, "tray_toggle", "Show / Hide Window", true, None::<&str>)?;
         let sep_item = PredefinedMenuItem::separator(app)?;
-        let quit_item = MenuItem::with_id(app, "tray_quit", "退出叠号", true, None::<&str>)?;
+        let quit_item = MenuItem::with_id(app, "tray_quit", "Quit AI Account Manager", true, None::<&str>)?;
         let tray_menu = Menu::with_items(app, &[&toggle_item, &sep_item, &quit_item])?;
         let tray_icon = match app.default_window_icon().cloned() {
           Some(icon) => icon,
@@ -1901,7 +1900,7 @@ pub fn run() {
         let _tray = TrayIconBuilder::with_id("main-tray")
           .icon(tray_icon)
           .menu(&tray_menu)
-          .tooltip("叠号 · AI 助手账号切换器")
+          .tooltip("AI Account Manager")
           .show_menu_on_left_click(false)
           .on_menu_event(|app_handle, event| match event.id().as_ref() {
             "tray_toggle" => SessionManager::toggle_main_window(app_handle),
