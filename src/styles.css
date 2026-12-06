@@ -10690,3 +10690,15 @@ body { background: var(--stage-bg); }
 .wx-mobile .wx-mob-chat-list {
   gap: 6px !important;
 }
+
+/* Compact cards v2: correct inner selectors, moderate size */
+.wx-mobile .wx-mob-chat-row .wx-chat-name {
+  font-size: 15px !important;
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-preview {
+  font-size: 13px !important;
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-avatar {
+  width: 42px !important;
+  height: 42px !important;
+}
