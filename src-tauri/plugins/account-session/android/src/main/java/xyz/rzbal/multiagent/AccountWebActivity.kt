@@ -1169,9 +1169,13 @@ class AccountWebActivity : AppCompatActivity() {
 
 
     private fun isNightMode(): Boolean {
-        val saved = runCatching {
-            java.io.File(filesDir, "app_theme.txt").readText().trim()
-        }.getOrNull()
+        val saved = listOf(
+            java.io.File(filesDir, "app_theme.txt"),
+            java.io.File(filesDir, "xyz.rzbal.multiagent/app_theme.txt"),
+            java.io.File(filesDir.parentFile, "app_theme.txt"),
+        ).firstNotNullOfOrNull { f ->
+            runCatching { f.readText().trim().ifBlank { null } }.getOrNull()
+        }
         return when (saved) {
             "dark" -> true
             "light" -> false
@@ -1479,6 +1483,14 @@ class AccountWebActivity : AppCompatActivity() {
         downloadDirBtn.text = AccountSessionLanguage.text("下载目录", "Downloads")
         headerTitleView.text = AccountSessionLanguage.text("正在核验会话…", "Verifying session…")
         loadingView.visibility = View.VISIBLE
+        uiHandler.postDelayed({
+            if (currentSpec === spec && !mainInputEnabled) {
+                revealCommittedSession(
+                    spec.switchSeq, spec.viewInstanceId,
+                    "${spec.providerName} · ${spec.alias}"
+                )
+            }
+        }, 12000L)
 
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             AccountSessionCoordinator.emitSessionFailed(
