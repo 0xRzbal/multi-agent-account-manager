@@ -10496,3 +10496,116 @@ body { background: var(--stage-bg); }
 }
 ::selection { background: rgba(0, 122, 255, 0.28); }
 :root[data-theme="dark"] ::selection { background: rgba(10, 132, 255, 0.40); }
+
+/* ===== Fresh iOS theme: wx (WeChat-style) surfaces =====
+   The mobile/desktop wx shells use their own --wx-* variables and a
+   WeChat-green accent; remap them to iOS system colors so the theme
+   is visibly different from upstream. */
+.wx-mobile {
+  --wx-mob-bg: #f2f2f7;
+  --wx-mob-bar: rgba(249, 249, 249, 0.82);
+  --wx-mob-surface: #ffffff;
+  --wx-mob-hover: #e9e9ee;
+  --wx-mob-active: #dcdce2;
+  --wx-mob-divider: rgba(60, 60, 67, 0.16);
+  --wx-mob-search-bg: rgba(118, 118, 128, 0.12);
+  --wx-mob-text: #000000;
+  --wx-mob-sub: rgba(60, 60, 67, 0.72);
+  --wx-mob-muted: rgba(60, 60, 67, 0.48);
+  --wx-mob-accent: #007aff;
+  --wx-mob-bubble-user: #007aff;
+  --wx-mob-bubble-user-text: #ffffff;
+  --wx-mob-bubble-ai: #e9e9eb;
+  --wx-mob-composer-bg: rgba(249, 249, 249, 0.9);
+}
+:root[data-theme="dark"] .wx-mobile {
+  --wx-mob-bg: #000000;
+  --wx-mob-bar: rgba(28, 28, 30, 0.82);
+  --wx-mob-surface: #1c1c1e;
+  --wx-mob-hover: #2c2c2e;
+  --wx-mob-active: #3a3a3c;
+  --wx-mob-divider: rgba(84, 84, 88, 0.42);
+  --wx-mob-search-bg: rgba(118, 118, 128, 0.24);
+  --wx-mob-text: #ffffff;
+  --wx-mob-sub: rgba(235, 235, 245, 0.72);
+  --wx-mob-muted: rgba(235, 235, 245, 0.48);
+  --wx-mob-accent: #0a84ff;
+  --wx-mob-bubble-user: #0a84ff;
+  --wx-mob-bubble-user-text: #ffffff;
+  --wx-mob-bubble-ai: #262628;
+  --wx-mob-composer-bg: rgba(28, 28, 30, 0.9);
+}
+.desktop-shell.wx-desktop {
+  --wx-rail-bg: rgba(242, 242, 247, 0.82);
+  --wx-rail-active: #007aff;
+  --wx-list-bg: #ffffff;
+  --wx-list-hover: #f2f2f7;
+  --wx-list-active: rgba(0, 122, 255, 0.12);
+  --wx-stage-bg: #f2f2f7;
+  --wx-header-bg: rgba(249, 249, 249, 0.82);
+  --wx-drawer-bg: #ffffff;
+  --wx-composer-bg: rgba(249, 249, 249, 0.9);
+  --wx-card-bg: #ffffff;
+  --wx-input-bg: rgba(118, 118, 128, 0.12);
+  --wx-border: rgba(60, 60, 67, 0.16);
+  --wx-bubble-user: #007aff;
+  --wx-bubble-user-text: #ffffff;
+  --wx-bubble-ai: #e9e9eb;
+  --wx-accent: #007aff;
+  --wx-accent-hover: #0062cc;
+  --wx-text: #000000;
+  --wx-text-sub: rgba(60, 60, 67, 0.72);
+  --wx-text-muted: rgba(60, 60, 67, 0.48);
+}
+:root[data-theme="dark"] .desktop-shell.wx-desktop {
+  --wx-rail-bg: rgba(28, 28, 30, 0.82);
+  --wx-rail-active: #0a84ff;
+  --wx-list-bg: #1c1c1e;
+  --wx-list-hover: #2c2c2e;
+  --wx-list-active: rgba(10, 132, 255, 0.20);
+  --wx-stage-bg: #000000;
+  --wx-header-bg: rgba(28, 28, 30, 0.82);
+  --wx-drawer-bg: #1c1c1e;
+  --wx-composer-bg: rgba(28, 28, 30, 0.9);
+  --wx-card-bg: #1c1c1e;
+  --wx-input-bg: rgba(118, 118, 128, 0.24);
+  --wx-border: rgba(84, 84, 88, 0.42);
+  --wx-bubble-user: #0a84ff;
+  --wx-bubble-user-text: #ffffff;
+  --wx-bubble-ai: #262628;
+  --wx-accent: #0a84ff;
+  --wx-accent-hover: #409cff;
+  --wx-text: #ffffff;
+  --wx-text-sub: rgba(235, 235, 245, 0.72);
+  --wx-text-muted: rgba(235, 235, 245, 0.48);
+}
+/* iOS shapes on mobile chrome */
+.wx-mobile .wx-mob-header {
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+.wx-mobile .wx-mob-search-bar { border-radius: 12px; height: 38px; }
+.wx-mobile .mobile-bottom-nav,
+.wx-mobile .mobile-nav {
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+.wx-mobile .btn.primary,
+.wx-mobile .wx-pill-btn.primary,
+.desktop-shell.wx-desktop .wx-pill-btn.primary {
+  background: var(--wx-mob-accent, #007aff);
+  border-color: transparent;
+  color: #ffffff;
+  border-radius: 12px;
+}
+:root[data-theme="dark"] .desktop-shell.wx-desktop .wx-pill-btn.primary {
+  background: #0a84ff;
+}
+.wx-chat-filter-pill.active {
+  background: #007aff;
+  border-color: transparent;
+  color: #ffffff;
+}
+:root[data-theme="dark"] .wx-chat-filter-pill.active { background: #0a84ff; }
+.wx-mobile .mobile-nav-item.active,
+.wx-mobile .mobile-tab.active { color: var(--wx-mob-accent); }
