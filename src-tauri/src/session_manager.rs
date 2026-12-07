@@ -1108,13 +1108,13 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
       }
     };
 
-    window.__maamRefreshTodayQuota = async (force) => {
-                  if (window.__maamTodayQuotaInflight) return;
+                window.__maamRefreshTodayData = async (force) => {
+                  if (window.__maamTodayDataInflight) return;
                   const nowT = Date.now();
-                  if (!force && window.__maamTodayQuotaFetchedAt && nowT - window.__maamTodayQuotaFetchedAt < 90000) return;
+                  if (!force && window.__maamTodayDataFetchedAt && nowT - window.__maamTodayDataFetchedAt < 60000) return;
                   const curHostT = (location.hostname || '').toLowerCase();
                   if (curHostT !== 'today.ai' && !curHostT.endsWith('.today.ai')) return;
-                  window.__maamTodayQuotaInflight = true;
+                  window.__maamTodayDataInflight = true;
                   try {
                     const fetchFnT = window.__maamOrigFetch || window.fetch;
                     const tokRes = await fetchFnT.call(window, '/api/token', {
@@ -1125,12 +1125,41 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
                     });
                     if (tokRes && tokRes.ok) {
                       const tokData = await tokRes.json().catch(() => null);
-                      const tokenT = typeof tokData === 'string' ? tokData : (tokData && (tokData.token || tokData.accessToken || tokData.jwt || tokData.idToken)) || '';
+                      const tokenT = typeof tokData === 'string' ? tokData : (tokData && (tokData.token || (tokData.data && tokData.data.token) || tokData.accessToken || tokData.access_token)) || '';
                       if (tokenT) {
-                        const stRes = await fetchFnT.call(window, 'https://api.today.ai/v1/pricing/status', {
-                          credentials: 'omit',
-                          headers: { Accept: 'application/json', Authorization: 'Bearer ' + tokenT }
-                        });
+                        window.__maamTodayDataFetchedAt = Date.now();
+                        const idT = window.__maamTodayIdentity || (window.__maamTodayIdentity = { name: '', email: '', image: '' });
+                        try {
+                          const parts = tokenT.split('.');
+                          if (parts.length === 3) {
+                            const payload = JSON.parse(decodeURIComponent(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')).split('').map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')));
+                            if (payload) {
+                              if (typeof payload.name === 'string' && payload.name) idT.name = payload.name;
+                              if (typeof payload.email === 'string' && payload.email) idT.email = payload.email;
+                              if (typeof payload.picture === 'string' && payload.picture) idT.image = payload.picture;
+                            }
+                          }
+                        } catch (_) {}
+                        const authHeaders = { Accept: 'application/json', Authorization: 'Bearer ' + tokenT };
+                        try {
+                          const profRes = await fetchFnT.call(window, 'https://api.today.ai/v1/bff/profile', { credentials: 'omit', headers: authHeaders });
+                          if (profRes && profRes.ok) {
+                            const prof = await profRes.json().catch(() => null);
+                            const pu = (prof && (prof.user || prof.profile || prof.data)) || prof || {};
+                            if (typeof pu.name === 'string' && pu.name) idT.name = pu.name;
+                            if (typeof pu.displayName === 'string' && pu.displayName) idT.name = pu.displayName;
+                            if (typeof pu.email === 'string' && pu.email) idT.email = pu.email;
+                            const img = pu.image || pu.avatarUrl || pu.avatar || pu.picture;
+                            if (typeof img === 'string' && img) idT.image = img;
+                          }
+                        } catch (_) {}
+                        const ta = window.__maamTodayAuth;
+                        if (ta) {
+                          if (idT.name) ta.name = idT.name;
+                          if (idT.email) ta.email = idT.email;
+                          if (idT.image) ta.image = idT.image;
+                        }
+                        const stRes = await fetchFnT.call(window, 'https://api.today.ai/v1/pricing/status', { credentials: 'omit', headers: authHeaders });
                         if (stRes && stRes.ok) {
                           const dataT = await stRes.json();
                           const usageT = (dataT && dataT.usage) || dataT || {};
@@ -1138,7 +1167,6 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
                           const dispT = (usageT.breakdown && usageT.breakdown.display) || {};
                           const remTextT = (typeof dispT.remainingPercentText === 'string' && dispT.remainingPercentText) || (typeof usageT.progressText === 'string' && usageT.progressText) || (remT !== null ? (Math.round(remT) + '% left') : '');
                           if (remT !== null || remTextT) {
-                            window.__maamTodayQuotaFetchedAt = Date.now();
                             saveDetail({
                               planLabel: 'Usage',
                               planValue: remTextT,
@@ -1155,9 +1183,11 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
                     }
                   } catch (_) {
                   } finally {
-                    window.__maamTodayQuotaInflight = false;
+                    window.__maamTodayDataInflight = false;
                   }
                 };
+                window.__maamRefreshTodayQuota = (force) => { window.__maamRefreshTodayData(force); };
+
                 const inspectNode = (node, depth, skipSub) => {
       if (!node || typeof node !== 'object' || depth > 10) return;
       if (Array.isArray(node)) {
@@ -1806,10 +1836,16 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
                   const tAuth = window.__maamTodayAuth || (window.__maamTodayAuth = { state: 'unknown', at: 0, name: '', email: '', image: '' });
                   const tStale = Date.now() - tAuth.at > 8000;
                   if (tAuth.state === 'ok') {
-                    if (typeof window.__maamRefreshTodayQuota === 'function') { window.__maamRefreshTodayQuota(false); }
+                    if (typeof window.__maamRefreshTodayData === 'function') { window.__maamRefreshTodayData(false); }
+                    const idT2 = window.__maamTodayIdentity || {};
+                    const nmT = tAuth.name || idT2.name || '';
+                    const emT = tAuth.email || idT2.email || '';
+                    const imT = tAuth.image || idT2.image || '';
                     let qT = window.__maamQuota || null;
                     if (!qT) { try { qT = JSON.parse(localStorage.getItem('__maam_cached_quota__') || 'null'); } catch (_) {} }
-                    return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || typed, avatar: tAuth.image || '', quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: '' };
+                    let qDT = '';
+                    try { qDT = localStorage.getItem('__maam_cached_quota_detail_v2__') || ''; } catch (_) {}
+                    return { auth: true, loggedOut: false, typed: nmT || typed, email: nmT ? '' : emT, avatar: imT, quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: qDT };
                   }
                   if (tAuth.state === 'invalid' && !tStale) return makeLoggedOut();
                   if (tAuth.state !== 'checking') {
@@ -1819,11 +1855,7 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
                     .then(r => {
                       if (r.ok) {
                         tAuth.state = 'ok'; tAuth.at = Date.now();
-                        const fetchFnS = window.__maamOrigFetch || window.fetch;
-                        fetchFnS.call(window, 'https://auth.today.ai/api/auth/get-session', { credentials: 'include', headers: { 'Accept': 'application/json' } })
-                        .then(r2 => r2.ok ? r2.json() : null)
-                        .then(j => { const u = j && (j.user || (j.session && j.session.user)); if (u) { tAuth.name = String(u.name || tAuth.name || ''); tAuth.email = String(u.email || tAuth.email || ''); tAuth.image = String(u.image || tAuth.image || ''); } })
-                        .catch(() => {});
+                        if (typeof window.__maamRefreshTodayData === 'function') { window.__maamRefreshTodayData(true); }
                       } else if (r.status === 401 || r.status === 403) { tAuth.state = 'invalid'; tAuth.at = Date.now(); }
                       else { tAuth.state = 'error'; tAuth.at = Date.now(); }
                     })
