@@ -612,7 +612,7 @@ class AccountWebActivity : AppCompatActivity() {
                                 if (initHost === 'muse.ai' || initHost.endsWith('.muse.ai')) {
                   try {
                     const dotStyle = document.createElement('style');
-                    dotStyle.textContent = '[class*="ellipsis" i],[class*="kebab" i],[class*="message-action" i],[class*="msg-action" i],[class*="more-action" i]{display:none!important}';
+                    dotStyle.textContent = '[class*="ellipsis" i],[class*="kebab" i]{display:none!important}';
                     (document.head || document.documentElement).appendChild(dotStyle);
                   } catch (_) {}
                   const MAAM_DOTS = new Set(['...', '…', '···', '⋯', '•••']);
@@ -660,7 +660,7 @@ class AccountWebActivity : AppCompatActivity() {
                         if (!el.querySelector('svg')) return;
                         const r = el.getBoundingClientRect();
                         if (r.height < 10 || r.height > 44 || r.width < 10 || r.width > 64) return;
-                        const sig = tag + '|' + (el.getAttribute('class') || '') + '|' + Math.round(r.height) + 'x' + Math.round(r.width);
+                        const svgEl = el.querySelector('svg'); const svgSig = svgEl ? (svgEl.innerHTML || '').length + ':' + (svgEl.innerHTML || '').slice(0, 48) : ''; const sig = tag + '|' + (el.getAttribute('class') || '') + '|' + Math.round(r.height) + 'x' + Math.round(r.width) + '|' + svgSig;
                         if (!groups.has(sig)) groups.set(sig, []);
                         groups.get(sig).push(el);
                       });
