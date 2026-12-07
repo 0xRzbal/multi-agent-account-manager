@@ -770,30 +770,33 @@ class AccountWebActivity : AppCompatActivity() {
                 }
                 const bodyText = (document.body && document.body.innerText) || '';
                 const isTodayHost = host === 'today.ai' || host.endsWith('.today.ai');
-          if (isTodayHost) {
-            const tAuth = window.__maamTodayAuth || (window.__maamTodayAuth = { state: 'unknown', at: 0, name: '', email: '', image: '' });
-            if (tAuth.state !== 'error' && (tAuth.state === 'unknown' || tAuth.state === 'checking' || Date.now() - tAuth.at > 8000)) {
-              if (tAuth.state !== 'checking') {
+                if (isTodayHost) {
+                const tAuth = window.__maamTodayAuth || (window.__maamTodayAuth = { state: 'unknown', at: 0, name: '', email: '', image: '' });
+                const tStale = Date.now() - tAuth.at > 8000;
+                if (tAuth.state === 'unknown' || tAuth.state === 'checking' || (tAuth.state === 'error' && tStale)) {
+                if (tAuth.state !== 'checking') {
                 tAuth.state = 'checking'; tAuth.at = Date.now();
+                fetch('/api/token', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ audience: 'https://api.today.ai', expiresIn: 3600 }) })
+                .then(r => {
+                if (r.ok) {
+                tAuth.state = 'ok'; tAuth.at = Date.now();
                 fetch('https://auth.today.ai/api/auth/get-session', { credentials: 'include', headers: { 'Accept': 'application/json' } })
-                  .then(r => r.ok ? r.json() : null)
-                  .then(j => {
-                    const u = j && (j.user || (j.session && j.session.user));
-                    if (u && (u.email || u.name || u.id)) {
-                      tAuth.state = 'ok'; tAuth.name = String(u.name || ''); tAuth.email = String(u.email || ''); tAuth.image = String(u.image || '');
-                    } else { tAuth.state = 'invalid'; }
-                    tAuth.at = Date.now();
-                  })
-                  .catch(() => { tAuth.state = 'error'; tAuth.at = Date.now(); });
-              }
-              return makeLoading();
-            }
-            if (tAuth.state === 'invalid') return makeLoggedOut();
-            if (tAuth.state === 'ok') {
-              const av2 = tAuth.image || extractAvatar();
-              return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || emailHintFromPage(), avatar: av2, quotaText: '', quotaPct: -1, quotaDetail: '' };
-            }
-          }
+                .then(r2 => r2.ok ? r2.json() : null)
+                .then(j => { const u = j && (j.user || (j.session && j.session.user)); if (u) { tAuth.name = String(u.name || tAuth.name || ''); tAuth.email = String(u.email || tAuth.email || ''); tAuth.image = String(u.image || tAuth.image || ''); } })
+                .catch(() => {});
+                } else if (r.status === 401 || r.status === 403) { tAuth.state = 'invalid'; tAuth.at = Date.now(); }
+                else { tAuth.state = 'error'; tAuth.at = Date.now(); }
+                })
+                .catch(() => { tAuth.state = 'error'; tAuth.at = Date.now(); });
+                }
+                return makeLoading();
+                }
+                if (tAuth.state === 'invalid') return makeLoggedOut();
+                if (tAuth.state === 'ok') {
+                const av2 = tAuth.image || extractAvatar();
+                return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || emailHintFromPage(), avatar: av2, quotaText: '', quotaPct: -1, quotaDetail: '' };
+                }
+                }
           const isDomLoginSuspected =
                   (!hasChatComposer && !/^\/(settings|profile|account)\b/.test(path) && hasVisibleLoginInput()) ||
                   (!hasChatComposer && /登录或创建账户|Log in or sign up|Sign in to|登录以继续|通过 Google 继续|Continue with Google|通过 Apple 继续|Continue with Apple/i.test(bodyText));

@@ -8877,7 +8877,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               class="group-chat-input"
               rows="${isMobilePlatform(state.platform) ? 1 : 2}"
               maxlength="4000"
-              placeholder="${isMobilePlatform(state.platform) ? t("Message the group. Use @ for members or / for prompts…") : t("Enter a message. Use @ for members, / for prompts, Enter to send, and Shift+Enter for a new line.")}"
+              placeholder="${isMobilePlatform(state.platform) ? t("Message the group. Use @ for members…") : t("Enter a message. Use @ for members, Enter to send, and Shift+Enter for a new line.")}"
             >${escapeHtml(draftVal)}</textarea>
             <button id="group-send-btn" class="btn primary group-send-btn" type="button" ${groupSending ? "disabled" : ""}>${groupSending ? t("Sending…") : t("Send")}</button>
           </div>

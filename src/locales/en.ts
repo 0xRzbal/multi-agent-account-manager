@@ -923,7 +923,7 @@ export const english = {
   "模式": "Mode",
   "评审流": "Review",
   "A2A接力": "A2A Relay",
-  "输入消息，@ 点名，/ 调出模板…": "Message the group. Use @ for members or / for prompts…",
+  "输入消息，@ 点名，/ 调出模板…": "Message the group. Use @ for members…",
   "输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）": "Enter a message. Use @ for members, / for prompts, Enter to send, and Shift+Enter for a new line.",
   "Prompt 快捷指令模板（输入 / 呼出）": "Prompt shortcuts (type / to open)",
   "群聊：{0}": "Group chat: {0}",
