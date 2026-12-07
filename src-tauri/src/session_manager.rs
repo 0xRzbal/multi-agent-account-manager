@@ -1845,7 +1845,7 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
                     if (!qT) { try { qT = JSON.parse(localStorage.getItem('__maam_cached_quota__') || 'null'); } catch (_) {} }
                     let qDT = '';
                     try { qDT = localStorage.getItem('__maam_cached_quota_detail_v2__') || ''; } catch (_) {}
-                    return { auth: true, loggedOut: false, typed: nmT || typed, email: nmT ? '' : emT, avatar: imT, quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: qDT };
+                    return JSON.stringify({ auth: true, loggedOut: false, typed: nmT || typed, email: nmT ? '' : emT, avatar: imT, quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: qDT });
                   }
                   if (tAuth.state === 'invalid' && !tStale) return makeLoggedOut();
                   if (tAuth.state !== 'checking') {
