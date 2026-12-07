@@ -1909,6 +1909,102 @@ pub fn save_store_atomic(path: &Path, store: &AccountsStoreFile) -> Result<(), S
   })
 }
 
+fn migrate_hark_keys_to_today(store: &mut AccountsStoreFile) -> bool {
+  fn conv(key: &mut AccountKey) -> bool {
+    if key.provider_id.as_str() == "hark" {
+      key.provider_id = ProviderId::today();
+      true
+    } else {
+      false
+    }
+  }
+  fn conv_msg(m: &mut GroupChatMessage) -> bool {
+    let mut changed = false;
+    if let Some(s) = m.sender.as_mut() {
+      changed |= conv(s);
+    }
+    for t in m.targets.iter_mut() {
+      changed |= conv(t);
+    }
+    changed
+  }
+  let mut changed = false;
+  for acc in store.accounts.iter_mut() {
+    if acc.provider_id.as_str() == "hark" {
+      acc.provider_id = ProviderId::today();
+      acc.lightweight_chat = false;
+      changed = true;
+    }
+    for m in acc.messages.iter_mut() {
+      changed |= conv_msg(m);
+    }
+    for topic in acc.archived_topics.iter_mut() {
+      for m in topic.messages.iter_mut() {
+        changed |= conv_msg(m);
+      }
+    }
+  }
+  if let Some(k) = store.last_committed.as_mut() {
+    changed |= conv(k);
+  }
+  for k in store.pending_cleanup.iter_mut() {
+    changed |= conv(k);
+  }
+  for g in store.group_chats.iter_mut() {
+    for k in g.members.iter_mut() {
+      changed |= conv(k);
+    }
+    for r in g.member_roles.iter_mut() {
+      changed |= conv(&mut r.member);
+    }
+    for b in g.thread_bindings.iter_mut() {
+      changed |= conv(&mut b.member);
+    }
+    for m in g.messages.iter_mut() {
+      changed |= conv_msg(m);
+    }
+  }
+  changed
+}
+
+fn reap_stale_reply_statuses(store: &mut AccountsStoreFile) -> bool {
+  fn reap(m: &mut GroupChatMessage) -> bool {
+    match m.status {
+      GroupReplyStatus::Queued
+      | GroupReplyStatus::Sending
+      | GroupReplyStatus::Streaming
+      | GroupReplyStatus::WaitingApproval => {
+        if m.content.trim().is_empty() {
+          m.status = GroupReplyStatus::Error;
+          m.error = Some("Interrupted".to_string());
+        } else {
+          m.status = GroupReplyStatus::Done;
+          m.error = None;
+        }
+        true
+      }
+      _ => false,
+    }
+  }
+  let mut changed = false;
+  for g in store.group_chats.iter_mut() {
+    for m in g.messages.iter_mut() {
+      changed |= reap(m);
+    }
+  }
+  for acc in store.accounts.iter_mut() {
+    for m in acc.messages.iter_mut() {
+      changed |= reap(m);
+    }
+    for topic in acc.archived_topics.iter_mut() {
+      for m in topic.messages.iter_mut() {
+        changed |= reap(m);
+      }
+    }
+  }
+  changed
+}
+
 pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
   if !path.exists() {
     return LoadedAccountsStore {
@@ -1951,6 +2047,9 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     }
   };
 
+  let provider_migrated = migrate_hark_keys_to_today(&mut store);
+  let reaped = reap_stale_reply_statuses(&mut store);
+
   let conflicts = detect_conflicts(&store.accounts);
   if !conflicts.is_empty() {
     store.last_committed = None;
@@ -1961,7 +2060,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     };
   }
 
-  if migrated {
+  if migrated || provider_migrated || reaped {
     if let Err(err) = save_store_atomic(path, &store) {
       return LoadedAccountsStore {
         store,
@@ -2208,7 +2307,7 @@ mod tests {
           "members": [
             { "providerId": "muse", "uuid": "00000000-0000-4000-8000-000000000031" },
             { "providerId": "muse", "uuid": "00000000-0000-4000-8000-000000000031" },
-            { "providerId": "hark", "uuid": "00000000-0000-4000-8000-000000000099" }
+            { "providerId": "today", "uuid": "00000000-0000-4000-8000-000000000099" }
           ],
           "sharedContext": "  使用简体中文回答  ",
           "sharedSkills": [
@@ -2226,7 +2325,7 @@ mod tests {
               "role": "主架构师"
             },
             {
-              "member": { "providerId": "hark", "uuid": "00000000-0000-4000-8000-000000000099" },
+              "member": { "providerId": "today", "uuid": "00000000-0000-4000-8000-000000000099" },
               "role": "已移除成员角色"
             }
           ],
@@ -2330,7 +2429,7 @@ mod tests {
               "updatedAtMs": 12345
             },
             {
-              "member": { "providerId": "hark", "uuid": "00000000-0000-4000-8000-000000000099" },
+              "member": { "providerId": "today", "uuid": "00000000-0000-4000-8000-000000000099" },
               "threadUrl": "https://app.hark.com/chat"
             }
           ],
@@ -2394,7 +2493,7 @@ mod tests {
           "authState": "authenticated"
         },
         {
-          "providerId": "hark",
+          "providerId": "today",
           "uuid": "00000000-0000-4000-8000-000000000062",
           "alias": "h1",
           "authState": "authenticated",
@@ -2414,7 +2513,7 @@ mod tests {
           "messages": []
         },
         {
-          "providerId": "hark",
+          "providerId": "today",
           "accountUuid": "00000000-0000-4000-8000-000000000062",
           "threadUrl": "https://app.hark.com/chat/1",
           "messages": []
@@ -2435,7 +2534,7 @@ mod tests {
     assert_eq!(store.cue_direct_chats[0].provider_id, None);
     assert_eq!(
       store.cue_direct_chats[1].provider_id,
-      Some(crate::providers::ProviderId::hark())
+      Some(crate::providers::ProviderId::today())
     );
   }
 

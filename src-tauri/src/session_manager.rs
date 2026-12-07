@@ -4924,7 +4924,7 @@ fn pick_protocol_auto_approve_decision(
     }
     return None;
   }
-  if provider_id.is_hark() {
+  if provider_id.is_today() {
     for target in ["approve", "allow", "allow_once"] {
       if let Some(opt) = approval
         .options
@@ -4950,7 +4950,7 @@ async fn auto_resolve_protocol_approvals(
   initial_outcome: crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply>,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply> {
-  if !allow_auto_approve || !(provider_id.is_muse() || provider_id.is_hark()) {
+  if !allow_auto_approve || !(provider_id.is_muse() || provider_id.is_today()) {
     return initial_outcome;
   }
   let mut base_text = String::new();
@@ -6321,7 +6321,7 @@ impl SessionManager {
       let hiding_browser_wait = hiding_native_stage
         || (slot.account_key.provider_id.is_cue()
           && locked.cue_browser_waiting_uuid.as_deref() == Some(slot.account_key.uuid.as_str()))
-        || (slot.account_key.provider_id.is_hark()
+        || (slot.account_key.provider_id.is_today()
           && locked.hark_browser_waiting_uuid.as_deref() == Some(slot.account_key.uuid.as_str()));
       if slot.committed && !hiding_browser_wait {
         locked
@@ -8116,7 +8116,7 @@ impl SessionManager {
     {
       let (was_active, was_warm) = {
         let mut locked = self.inner.lock().await;
-        if provider_id.is_hark() && locked.hark_browser_waiting_uuid.as_deref() == Some(uuid.as_str()) {
+        if provider_id.is_today() && locked.hark_browser_waiting_uuid.as_deref() == Some(uuid.as_str()) {
           locked.hark_browser_waiting_uuid = None;
         }
         locked.account_page_errors.remove(&key);
@@ -8810,7 +8810,7 @@ impl SessionManager {
           .store
           .accounts
           .iter()
-          .find(|a| a.provider_id.is_hark() && a.uuid == uuid)
+          .find(|a| a.provider_id.is_today() && a.uuid == uuid)
           .and_then(|acc| Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten())
       };
       let region = payload.region.as_deref().or(stored_region.as_deref());
@@ -8857,7 +8857,7 @@ impl SessionManager {
                   .switch_account_internal(
                     app,
                     AccountKey {
-                      provider_id: ProviderId::hark(),
+                      provider_id: ProviderId::today(),
                       uuid,
                     },
                     false,
@@ -8900,7 +8900,7 @@ impl SessionManager {
               .switch_account_internal(
                 app,
                 AccountKey {
-                  provider_id: ProviderId::hark(),
+                  provider_id: ProviderId::today(),
                   uuid,
                 },
                 false,
@@ -8958,7 +8958,7 @@ impl SessionManager {
         .store
         .accounts
         .iter()
-        .find(|a| a.provider_id.is_hark() && a.uuid == uuid)
+        .find(|a| a.provider_id.is_today() && a.uuid == uuid)
         .and_then(|acc| Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten())
     };
 
@@ -9058,7 +9058,7 @@ impl SessionManager {
         .store
         .accounts
         .iter()
-        .any(|a| a.provider_id.is_hark() && a.uuid == uuid)
+        .any(|a| a.provider_id.is_today() && a.uuid == uuid)
       {
         return Err("未找到对应的 Hark 账号".to_string());
       }
@@ -9134,7 +9134,7 @@ impl SessionManager {
       self
         .trigger_cue_browser_login_from_webview(app, &key.uuid, &oauth_url)
         .await;
-    } else if key.provider_id.is_hark() {
+    } else if key.provider_id.is_today() {
       self
         .trigger_hark_browser_login_from_webview(app, &key.uuid, &oauth_url)
         .await;
@@ -11293,7 +11293,7 @@ impl SessionManager {
       || acc.provider_id.is_dot()
       || (acc.auth_state == AuthState::Authenticated
         && (acc.provider_id.is_cue()
-          || ((acc.provider_id.is_hark() || acc.provider_id.is_muse())
+          || ((acc.provider_id.is_today() || acc.provider_id.is_muse())
             && acc.lightweight_chat)))
   }
 
@@ -11356,7 +11356,7 @@ impl SessionManager {
     }
     let host = u.host_str().unwrap_or("").to_ascii_lowercase();
     let path = u.path();
-    if provider_id.is_hark() {
+    if provider_id.is_today() {
       return (host == "app.hark.com" || host.ends_with(".hark.com"))
         && path.starts_with("/chat/")
         && path.len() > 6;
@@ -11421,6 +11421,9 @@ impl SessionManager {
     key: AccountKey,
     emit_notice: bool,
   ) -> Result<ManagerSnapshot, String> {
+    if key.provider_id.is_today() {
+      return Err("Direct chat is not available for Today. Use Web mode.".to_string());
+    }
     let (proxy_url, profile_dir, bound_thread_url) = {
       let locked = self.inner.lock().await;
       let acc = locked
@@ -11450,7 +11453,7 @@ impl SessionManager {
       .await
       .unwrap_or_default();
 
-    if key.provider_id.is_hark() {
+    if key.provider_id.is_today() {
       match crate::protocol_hark::fetch_account_status(proxy_url.as_ref(), &cookie_header).await {
         crate::protocol_client::ProtocolOutcome::Ok(st) => {
           let resolved_id = st.email.or(st.name);
@@ -11681,7 +11684,7 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "Invalid provider".to_string())?;
     let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "Invalid account UUID".to_string())?;
-    if provider_id.is_hark() {
+    if provider_id.is_today() {
       return Err("Direct chat is not available for Today. Use Web mode.".to_string());
     }
     if !provider_id.is_muse() && !provider_id.is_dot() {
@@ -11915,7 +11918,7 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     if !provider_id.is_cue()
-      && !provider_id.is_hark()
+      && !provider_id.is_today()
       && !provider_id.is_muse()
       && !provider_id.is_xiaodou()
       && !provider_id.is_dot()
@@ -12372,17 +12375,10 @@ impl SessionManager {
       let outcome_opt = tokio::select! {
         _ = &mut cancel_rx => None,
         res = async {
-          let initial_outcome = if key.provider_id.is_hark() {
-            crate::protocol_hark::send_and_poll_reply(
-              proxy_url.as_ref(),
-              &cookie_header,
-              timezone.as_deref(),
-              &content,
-              &attachments,
-              bound_thread_url.as_deref(),
-              Some(prog_tx.clone()),
+          let initial_outcome = if key.provider_id.is_today() {
+            crate::protocol_client::ProtocolOutcome::FallbackWebView(
+              "Direct chat is not available for Today. Use Web mode.".to_string(),
             )
-            .await
           } else if key.provider_id.is_muse() {
             let prompt_to_send = context_prompt.as_deref().unwrap_or(&content);
             crate::protocol_muse::send_and_stream_reply(
@@ -12700,7 +12696,7 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
     if !provider_id.is_cue()
-      && !provider_id.is_hark()
+      && !provider_id.is_today()
       && !provider_id.is_muse()
       && !provider_id.is_xiaodou()
       && !provider_id.is_dot()
@@ -13003,7 +12999,7 @@ impl SessionManager {
       let outcome_opt = tokio::select! {
         _ = &mut cancel_rx => None,
         res = async {
-          let initial_outcome = if key.provider_id.is_hark() {
+          let initial_outcome = if key.provider_id.is_today() {
             let cid = approval
               .conversation_id
               .as_deref()
@@ -15034,7 +15030,7 @@ impl SessionManager {
         let _ = self
           .refresh_lightweight_account_status(app, key.clone(), false)
           .await;
-      } else if key.provider_id.is_hark() || key.provider_id.is_muse() {
+      } else if key.provider_id.is_today() || key.provider_id.is_muse() {
         let is_lightweight = {
           let locked = self.inner.lock().await;
           locked
@@ -16378,7 +16374,7 @@ impl SessionManager {
           .filter(|a| {
             a.auth_state == AuthState::Authenticated
               && a.lightweight_chat
-              && (a.provider_id.is_hark()
+              && (a.provider_id.is_today()
                 || a.provider_id.is_muse()
                 || a.provider_id.is_xiaodou()
                 || a.provider_id.is_dot())
@@ -16499,7 +16495,7 @@ impl SessionManager {
                     if let Ok(u) = Url::parse("https://muse.ai/api/logout") {
                       let _ = wv.navigate(u);
                     }
-                  } else if key.provider_id.is_hark() {
+                  } else if key.provider_id.is_today() {
                     if let Ok(u) = Url::parse("https://app.hark.com/login") {
                       let _ = wv.navigate(u);
                     }
@@ -16569,7 +16565,7 @@ impl SessionManager {
             .filter(|a| {
               a.auth_state == AuthState::Authenticated
                 && a.lightweight_chat
-                && (a.provider_id.is_hark()
+                && (a.provider_id.is_today()
                   || a.provider_id.is_muse()
                   || a.provider_id.is_xiaodou()
                   || a.provider_id.is_dot())
@@ -16644,7 +16640,7 @@ impl SessionManager {
           key.provider_id.is_cue() && acc.auth_state != AuthState::Authenticated,
           (key.provider_id.is_xiaodou()
             || key.provider_id.is_dot()
-            || (cfg!(mobile) && (key.provider_id.is_hark() || key.provider_id.is_muse())))
+            || (cfg!(mobile) && (key.provider_id.is_today() || key.provider_id.is_muse())))
             && acc.lightweight_chat
             && acc.auth_state != AuthState::Authenticated,
           acc.auth_state != AuthState::Authenticated
@@ -17422,7 +17418,7 @@ impl SessionManager {
     .initialization_script(crate::site_adapters::NET_HOOK_INIT_JS)
     .initialization_script(PROTOCOL_CAPTURE_INIT_JS);
 
-    if key_for_load.provider_id.is_hark() {
+    if key_for_load.provider_id.is_today() {
       builder = builder
         .initialization_script(
           r#"(() => {
@@ -18771,7 +18767,7 @@ impl SessionManager {
         .store
         .accounts
         .iter()
-        .find(|a| a.provider_id.is_hark() && a.uuid == uuid)
+        .find(|a| a.provider_id.is_today() && a.uuid == uuid)
         .and_then(|acc| Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten())
     };
 
@@ -19103,7 +19099,7 @@ impl SessionManager {
           tauri::async_runtime::spawn(async move {
             let _ = mgr_cue.start_cue_browser_login(&app_cue, &cue_uuid).await;
           });
-        } else if ak.provider_id.is_hark() {
+        } else if ak.provider_id.is_today() {
           let mgr_hark = Arc::clone(self);
           let app_hark = app.clone();
           let hark_uuid = ak.uuid;
@@ -19268,7 +19264,7 @@ impl SessionManager {
         // Today (hark slot): a committed non-login today.ai page means the
         // session is live, regardless of what the JS identity probe says.
         let mut display_alias = acc.alias.clone();
-        if key.provider_id.is_hark() {
+        if key.provider_id.is_today() {
           let host = committed_url.host_str().unwrap_or("").to_lowercase();
           let path = committed_url.path().to_lowercase();
           if (host == "today.ai" || host.ends_with(".today.ai"))
@@ -19746,7 +19742,7 @@ impl SessionManager {
                 if let Ok(u) = Url::parse("https://muse.ai/api/logout") {
                   let _ = main_wv.navigate(u);
                 }
-              } else if key.provider_id.is_hark() {
+              } else if key.provider_id.is_today() {
                 if let Ok(u) = Url::parse("https://app.hark.com/login") {
                   let _ = main_wv.navigate(u);
                 }
@@ -19893,7 +19889,7 @@ impl SessionManager {
   fn is_view_instance_valid(locked: &InnerState, key: &AccountKey, view_instance_id: u64) -> bool {
     if view_instance_id == 0
       && (key.provider_id.is_cue()
-        || key.provider_id.is_hark()
+        || key.provider_id.is_today()
         || key.provider_id.is_muse()
         || key.provider_id.is_xiaodou()
         || key.provider_id.is_dot())
@@ -20379,7 +20375,7 @@ impl SessionManager {
 
     #[allow(unused_mut)]
     if let Some(mut snap) = snap_opt {
-      if became_authenticated && key.provider_id.is_hark() {
+      if became_authenticated && key.provider_id.is_today() {
         #[cfg(desktop)]
         {
           let mut locked = self.inner.lock().await;
@@ -20602,7 +20598,7 @@ impl SessionManager {
   fn member_mention_provider_tag(provider_id: &ProviderId) -> &'static str {
     if provider_id.is_muse() {
       "Muse"
-    } else if provider_id.is_hark() {
+    } else if provider_id.is_today() {
       "Hark"
     } else if provider_id.is_cue() {
       "Cue"
@@ -21762,6 +21758,31 @@ impl SessionManager {
           .iter()
           .position(|g| g.id == group_id)
           .ok_or_else(|| "未找到对应的群聊".to_string())?;
+
+        for m in locked.store.group_chats[g_idx].messages.iter_mut() {
+          let in_flight = m
+            .sender
+            .as_ref()
+            .is_some_and(|s| locked.in_flight_group_members.contains_key(s));
+          if in_flight {
+            continue;
+          }
+          match m.status {
+            GroupReplyStatus::Queued
+            | GroupReplyStatus::Sending
+            | GroupReplyStatus::Streaming
+            | GroupReplyStatus::WaitingApproval => {
+              if m.content.trim().is_empty() {
+                m.status = GroupReplyStatus::Error;
+                m.error = Some("Interrupted".to_string());
+              } else {
+                m.status = GroupReplyStatus::Done;
+                m.error = None;
+              }
+            }
+            _ => {}
+          }
+        }
 
         let eligible_members = Self::collect_group_eligible_members_locked(&locked, g_idx);
         if eligible_members.is_empty() {
@@ -22992,7 +23013,7 @@ impl SessionManager {
       .filter_map(|m| Self::resolve_member_alias_locked(&locked, m).map(|a| (m.clone(), a)))
       .collect();
 
-    let is_hark = member_key.provider_id.is_hark();
+    let is_hark = member_key.provider_id.is_today();
     let stripped_question = Self::strip_routing_mentions(raw_user_content, &member_pairs);
     let clean_question = if is_hark {
       Self::adapt_question_for_hark(&stripped_question)
@@ -23249,6 +23270,23 @@ impl SessionManager {
     attachment: Option<&GroupAttachment>,
     hop_depth: u8,
   ) -> Option<Option<String>> {
+    if member_key.provider_id.is_today() {
+      self
+        .update_group_message_state(
+          app,
+          group_id,
+          msg_id,
+          GroupReplyStatus::Error,
+          None,
+          Some(Some(
+            "Today is not supported in group protocol chat yet. Open the Today account to chat directly."
+              .to_string(),
+          )),
+          true,
+        )
+        .await;
+      return Some(None);
+    }
     let (enabled, proxy_url, timezone, entry_url, bound_thread_url) = {
       let locked = self.inner.lock().await;
       let Some(acc) = locked
@@ -23408,7 +23446,7 @@ impl SessionManager {
       }
     });
 
-    let initial_outcome = if member_key.provider_id.is_hark() {
+    let initial_outcome = if member_key.provider_id.is_today() {
       crate::protocol_hark::send_and_poll_reply(
         proxy_url.as_ref(),
         &cookie_header,
@@ -23614,7 +23652,7 @@ impl SessionManager {
         if let Some(acc) = locked.store.accounts.iter().find(|a| {
           a.auth_state == AuthState::Authenticated
             && match idx_p {
-              0 => a.provider_id.is_hark(),
+              0 => false,
               1 => a.provider_id.is_cue(),
               2 => a.provider_id.is_xiaodou(),
               3 => a.provider_id.is_dot(),
@@ -23661,7 +23699,7 @@ impl SessionManager {
         cookie_header.len(),
         proxy.as_ref().map(|u| u.as_str())
       );
-      if pid.is_hark() {
+      if pid.is_today() {
         let sess = crate::protocol_hark::check_session(proxy.as_ref(), &cookie_header).await;
         eprintln!("[smoke] hark check_session => {:?}", sess);
         let reply = crate::protocol_hark::send_and_poll_reply(
@@ -23807,7 +23845,7 @@ impl SessionManager {
 
     match transport {
       ResolvedMemberTransport::WebView { .. } => {
-        if member_key.provider_id.is_hark()
+        if member_key.provider_id.is_today()
           || member_key.provider_id.is_muse()
           || member_key.provider_id.is_cue()
           || member_key.provider_id.is_xiaodou()
@@ -24766,7 +24804,7 @@ impl SessionManager {
   ) {
     let mut completed: Vec<(String, String)> = Vec::new();
     for (pos, (idx, member_key, msg_id, stage_label, auto_ch)) in jobs.iter().enumerate() {
-      let is_hark = member_key.provider_id.is_hark();
+      let is_hark = member_key.provider_id.is_today();
       let is_external = member_key.provider_id.is_external();
       let (stage_inst, fallback_stage_inst, attachment) = if *idx == 0 {
         let s = if is_hark {
@@ -25141,10 +25179,10 @@ mod tests {
       version: crate::storage::STORE_VERSION,
       accounts: vec![
         make_test_account(ProviderId::muse(), m1, "m1"),
-        make_test_account(ProviderId::hark(), h1, "h1"),
+        make_test_account(ProviderId::today(), h1, "h1"),
         make_test_account(ProviderId::muse(), m2, "m2"),
         make_test_account(ProviderId::muse(), m3, "m3"),
-        make_test_account(ProviderId::hark(), h2, "h2"),
+        make_test_account(ProviderId::today(), h2, "h2"),
       ],
       last_committed: None,
       pending_cleanup: Vec::new(),
@@ -25230,7 +25268,7 @@ mod tests {
     valid_acc.auth_state = AuthState::Authenticated;
     valid_acc.cookie_expires_at_ms = Some(now_ms() + 86_400_000);
 
-    let mut expired_acc = make_test_account(ProviderId::hark(), expired_uuid, "HarkExpired");
+    let mut expired_acc = make_test_account(ProviderId::today(), expired_uuid, "HarkExpired");
     expired_acc.auth_state = AuthState::Authenticated;
     expired_acc.cookie_expires_at_ms = Some(1_000);
 
@@ -25259,7 +25297,7 @@ mod tests {
       uuid: valid_uuid.to_string(),
     };
     let expired_key = AccountKey {
-      provider_id: ProviderId::hark(),
+      provider_id: ProviderId::today(),
       uuid: expired_uuid.to_string(),
     };
     let out_key = AccountKey {
@@ -25293,7 +25331,7 @@ mod tests {
       uuid: "00000000-0000-4000-8000-000000000002".to_string(),
     };
     let k3 = AccountKey {
-      provider_id: ProviderId::hark(),
+      provider_id: ProviderId::today(),
       uuid: "00000000-0000-4000-8000-000000000003".to_string(),
     };
     let members = vec![
@@ -25354,7 +25392,7 @@ mod tests {
 
     let mut a1 = make_test_account(ProviderId::muse(), u1, "架构师-小明");
     a1.auth_state = AuthState::Authenticated;
-    let mut a2 = make_test_account(ProviderId::hark(), u2, "代码审查-小红");
+    let mut a2 = make_test_account(ProviderId::today(), u2, "代码审查-小红");
     a2.auth_state = AuthState::Authenticated;
 
     let k1 = AccountKey {
@@ -25362,7 +25400,7 @@ mod tests {
       uuid: u1.to_string(),
     };
     let k2 = AccountKey {
-      provider_id: ProviderId::hark(),
+      provider_id: ProviderId::today(),
       uuid: u2.to_string(),
     };
     let k_removed = AccountKey {
@@ -25787,7 +25825,7 @@ mod tests {
     assert_eq!(eval_extra.effective_used_pct, 30);
 
     let mut hark_monthly_full = make_test_account(
-      ProviderId::hark(),
+      ProviderId::today(),
       "00000000-0000-4000-8000-000000000403",
       "Hark-MonthFull",
     );
@@ -25951,11 +25989,11 @@ mod tests {
       uuid: "00000000-0000-4000-8000-000000000602".to_string(),
     };
     let h1 = AccountKey {
-      provider_id: ProviderId::hark(),
+      provider_id: ProviderId::today(),
       uuid: "00000000-0000-4000-8000-000000000603".to_string(),
     };
     let h2 = AccountKey {
-      provider_id: ProviderId::hark(),
+      provider_id: ProviderId::today(),
       uuid: "00000000-0000-4000-8000-000000000604".to_string(),
     };
 
@@ -25965,10 +26003,10 @@ mod tests {
     let mut am2 = make_test_account(ProviderId::muse(), &m2.uuid, "Muse2");
     am2.auth_state = AuthState::Authenticated;
     am2.quota_percent = Some(90);
-    let mut ah1 = make_test_account(ProviderId::hark(), &h1.uuid, "Hark1");
+    let mut ah1 = make_test_account(ProviderId::today(), &h1.uuid, "Hark1");
     ah1.auth_state = AuthState::Authenticated;
     ah1.quota_percent = Some(20);
-    let mut ah2 = make_test_account(ProviderId::hark(), &h2.uuid, "Hark2");
+    let mut ah2 = make_test_account(ProviderId::today(), &h2.uuid, "Hark2");
     ah2.auth_state = AuthState::Authenticated;
     ah2.quota_percent = Some(80);
 
@@ -25997,7 +26035,7 @@ mod tests {
       "@Muse1 请看下",
       &eligible,
       Some(vec![m2.clone()]),
-      Some(vec!["muse".to_string(), "hark".to_string()]),
+      Some(vec!["muse".to_string(), "today".to_string()]),
       10_000,
     )
     .unwrap();
@@ -26005,7 +26043,7 @@ mod tests {
     assert_eq!(routed[0].0, m1);
     assert_eq!(routed[0].2, None);
     assert_eq!(routed[1].0, h2);
-    assert_eq!(routed[1].2, Some(ProviderId::hark()));
+    assert_eq!(routed[1].2, Some(ProviderId::today()));
 
     // 无正文 @，仅传 target_members=[Muse1] + auto_channels=["muse", "hark"]
     let routed_chip = SessionManager::resolve_group_dispatch_targets_locked(
@@ -26014,7 +26052,7 @@ mod tests {
       "对比这两种实现",
       &eligible,
       Some(vec![m1.clone()]),
-      Some(vec!["muse".to_string(), "hark".to_string()]),
+      Some(vec!["muse".to_string(), "today".to_string()]),
       11_000,
     )
     .unwrap();
@@ -26022,7 +26060,7 @@ mod tests {
     assert_eq!(routed_chip[0].0, m1);
     assert_eq!(routed_chip[0].2, None);
     assert_eq!(routed_chip[1].0, h2);
-    assert_eq!(routed_chip[1].2, Some(ProviderId::hark()));
+    assert_eq!(routed_chip[1].2, Some(ProviderId::today()));
 
     drop(locked);
     let _ = std::fs::remove_dir_all(&temp_dir);
@@ -26429,7 +26467,7 @@ mod tests {
       || (incoming_newer_ts == 0 && local_newer.auth_updated_at_ms == 0);
     assert!(accept_newer);
 
-    let mut local_logged_out = make_test_account(ProviderId::hark(), "22222222-2222-4222-8222-222222222222", "c@d.com");
+    let mut local_logged_out = make_test_account(ProviderId::today(), "22222222-2222-4222-8222-222222222222", "c@d.com");
     local_logged_out.auth_state = AuthState::LoggedOut;
     local_logged_out.auth_updated_at_ms = 2_000_000;
     let accept_recovery = local_logged_out.auth_state != AuthState::Authenticated

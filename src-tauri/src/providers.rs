@@ -11,8 +11,8 @@ impl ProviderId {
     Self("muse".to_string())
   }
 
-  pub fn hark() -> Self {
-    Self("hark".to_string())
+  pub fn today() -> Self {
+    Self("today".to_string())
   }
 
   pub fn cue() -> Self {
@@ -43,8 +43,8 @@ impl ProviderId {
     self.0 == "muse"
   }
 
-  pub fn is_hark(&self) -> bool {
-    self.0 == "hark"
+  pub fn is_today(&self) -> bool {
+    self.0 == "today"
   }
 
   pub fn is_cue(&self) -> bool {
@@ -73,7 +73,7 @@ impl ProviderId {
   }
 
   pub fn is_builtin(&self) -> bool {
-    self.is_muse() || self.is_hark() || self.is_cue() || self.is_xiaodou() || self.is_dot()
+    self.is_muse() || self.is_today() || self.is_cue() || self.is_xiaodou() || self.is_dot()
   }
 
   pub fn is_custom(&self) -> bool {
@@ -82,8 +82,11 @@ impl ProviderId {
 
   pub fn parse(value: &str) -> Option<Self> {
     let clean = value.trim().to_ascii_lowercase();
+    if clean == "hark" {
+      return Some(Self("today".to_string()));
+    }
     if clean == "muse"
-      || clean == "hark"
+      || clean == "today"
       || clean == "cue"
       || clean == "xiaodou"
       || clean == "dot"
@@ -167,7 +170,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
     },
     ProviderSpec {
       info: ProviderInfo {
-        id: ProviderId::hark(),
+        id: ProviderId::today(),
         name: "Today".to_string(),
         short_name: "Today".to_string(),
         enabled: true,

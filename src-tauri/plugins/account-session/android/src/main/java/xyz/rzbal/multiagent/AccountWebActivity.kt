@@ -2259,7 +2259,7 @@ class AccountWebActivity : AppCompatActivity() {
     )
 
     private fun buildProbeScript(spec: AndroidAccountSessionSpec): String {
-        val isCustom = spec.providerId != "muse" && spec.providerId != "hark"
+        val isCustom = spec.providerId != "muse" && spec.providerId != "today"
         if (!isCustom) return IDENTITY_PROBE_SCRIPT
         val customHost = runCatching { Uri.parse(spec.entryUrl).host?.lowercase().orEmpty() }.getOrDefault("")
         return "window.__maamIsCustom = true; window.__maamCustomHost = ${JSONObject.quote(customHost)};\n$IDENTITY_PROBE_SCRIPT"
@@ -2276,7 +2276,7 @@ class AccountWebActivity : AppCompatActivity() {
                     stopIdentityProbeLoop()
                     return
                 }
-                if (spec.providerId == "hark") {
+                if (spec.providerId == "today") {
                     val curUrl = mainWebView?.url.orEmpty()
                     val curUri = runCatching { Uri.parse(curUrl) }.getOrNull()
                     val curHost = curUri?.host?.lowercase().orEmpty()
@@ -2337,7 +2337,7 @@ class AccountWebActivity : AppCompatActivity() {
                                 }.getOrDefault("")
                                 val onLoginUrl = curPath.contains("login") ||
                                     curPath.contains("signin") || curPath.contains("/auth")
-                                if (spec.providerId == "hark" && !onLoginUrl) {
+                                if (spec.providerId == "today" && !onLoginUrl) {
                                     // Today keeps its sign-in form in the DOM on
                                     // signed-in pages; DOM suspicion is not proof
                                     // of logout. Only a login URL is.

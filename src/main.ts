@@ -626,7 +626,7 @@ type ProviderLogoSpec = { src: string; fullBleed: boolean; monoDark?: boolean };
 
 const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
   muse: { src: "/logos/muse.png", fullBleed: true },
-  hark: { src: "/logos/today.png", fullBleed: false, monoDark: false },
+  today: { src: "/logos/today.png", fullBleed: false, monoDark: false },
   cue: { src: "/logos/cue.png", fullBleed: true },
   xiaodou: { src: "/logos/xiaodou.png", fullBleed: true },
   dot: { src: "/logos/dot.png", fullBleed: false },
@@ -2049,8 +2049,8 @@ function renderGroupAvatarGrid(
       const tone =
         pid === "cue"
           ? "cue"
-          : pid === "hark"
-            ? "hark"
+          : pid === "today"
+            ? "today"
             : pid === "muse"
               ? "muse"
               : pid === "xiaodou"
@@ -4205,7 +4205,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   .map((acc) => {
                     const key = `${acc.providerId}:${acc.uuid}`;
                     const checked = selectedKeySet.has(key.toLowerCase());
-                    const providerLabel = acc.providerId === "muse" ? "Muse" : acc.providerId === "hark" ? "Today" : acc.providerId === "cue" ? "Cue" : acc.providerId === "xiaodou" ? t("Xiaodou") : acc.providerId === "dot" ? "Dot" : acc.providerId;
+                    const providerLabel = acc.providerId === "muse" ? "Muse" : acc.providerId === "today" ? "Today" : acc.providerId === "cue" ? "Cue" : acc.providerId === "xiaodou" ? t("Xiaodou") : acc.providerId === "dot" ? "Dot" : acc.providerId;
                     const authLabel = acc.authState === "authenticated" ? t("Signed in") : t("Signed out");
                     return `
                       <label class="sync-account-pick-item">
@@ -4808,7 +4808,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             ).join("")}
           </div>
           <div class="modal-hint">${platform === "windows" ? t("Sets a separate time zone per account using WebView2. Leave blank for the system time zone.") : t("Sets the account's time zone before pages load and supports daylight saving time. Leave blank for the system time zone.")}</div>
-          ${!creating && (currentAcc?.providerId === "hark" || currentAcc?.providerId === "muse") ? `
+          ${!creating && (currentAcc?.providerId === "today" || currentAcc?.providerId === "muse") ? `
             <label class="modal-check-row">
               <input id="modal-lightweight-toggle" class="setting-checkbox" type="checkbox" ${modal.lightweightChat ? "checked" : ""} ${saving ? "disabled" : ""} />
               <span>${tHtml("Use lightweight chat to free WebView memory. Switch back to the web view for approvals or advanced actions.")}</span>
@@ -6078,7 +6078,7 @@ function renderAccountRowHtml(
           ${!isMobile ? `
             <button class="action-icon-btn ${switching ? "spinning" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-reload-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("Force refresh")}" type="button" ${switching ? "disabled" : ""}>${ICON_REFRESH}</button>
           ` : ""}
-          ${(acc.providerId === "hark" || acc.providerId === "muse") && (acc.authState === "authenticated" || acc.lightweightChat) ? `
+          ${(acc.providerId === "today" || acc.providerId === "muse") && (acc.authState === "authenticated" || acc.lightweightChat) ? `
             <button class="action-icon-btn lightweight-toggle-btn ${acc.lightweightChat ? "active" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-toggle-lightweight-uuid="${escapeHtml(acc.uuid)}" data-lightweight-enabled="${acc.lightweightChat ? "1" : "0"}" title="${acc.lightweightChat ? t("Using lightweight chat. Click to switch to web mode.") : t("Enable lightweight chat to use less memory")}" aria-label="${tHtml("Toggle lightweight chat")}" type="button">${ICON_BOLT}</button>
           ` : ""}
           ${supportsCookieCopy ? `
@@ -6883,7 +6883,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
   const draftKey = `${cfg.providerId}:${cfg.uuid}`;
   const draftVal = cueDirectDrafts[draftKey] ?? "";
   const attached = directAttachedFiles[draftKey] ?? [];
-  const supportsBinaryUpload = cfg.providerId === "hark" || cfg.providerId === "muse";
+  const supportsBinaryUpload = cfg.providerId === "today" || cfg.providerId === "muse";
   const hasBusyMsg = allMessages.some(
     (m) => m.status === "sending" || m.status === "streaming" || m.status === "queued"
   );
@@ -7726,9 +7726,9 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
     }
   }
 
-  if (state.selectedProviderId === "hark") {
+  if (state.selectedProviderId === "today") {
     const activeHark = state.accounts.find(
-      (a) => a.providerId === "hark" && a.uuid === state.activeAccount?.uuid
+      (a) => a.providerId === "today" && a.uuid === state.activeAccount?.uuid
     );
     if (activeHark && state.harkBrowserWaitingUuid === activeHark.uuid) {
       return `
@@ -7785,7 +7785,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
   }
 
   if (
-    (provider.id === "hark" || provider.id === "muse") &&
+    (provider.id === "today" || provider.id === "muse") &&
     state.activeAccount?.providerId === provider.id
   ) {
     const activeAcc = state.accounts.find(
@@ -7886,7 +7886,7 @@ const ALL_MENTION_KEYWORDS = ["全体成员", "所有人", "全体", "all"];
 
 function memberProviderTag(providerId: string): string {
   if (providerId === "muse") return "Muse";
-  if (providerId === "hark") return "Hark";
+  if (providerId === "today") return "Today";
   if (providerId === "cue") return "Cue";
   if (providerId === "xiaodou") return t("Xiaodou");
   if (providerId === "dot") return "Dot";
@@ -12127,7 +12127,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
     const appendDirectFiles = async (files: FileList | File[] | null) => {
       if (!files || files.length === 0) return;
-      const canBinary = activeDirectPid === "hark" || activeDirectPid === "muse";
+      const canBinary = activeDirectPid === "today" || activeDirectPid === "muse";
       const maxSize = canBinary ? 8 * 1024 * 1024 : 60 * 1024;
       const current = directAttachedFiles[activeDraftKey] ?? [];
       for (const file of Array.from(files)) {
@@ -12663,7 +12663,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           }
         }
       }
-      if (pasted.length > 0 && (activeDirectPid === "hark" || activeDirectPid === "muse")) {
+      if (pasted.length > 0 && (activeDirectPid === "today" || activeDirectPid === "muse")) {
         e.preventDefault();
         void appendDirectFiles(pasted);
       }
@@ -12742,7 +12742,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   ensureXiaodouQrLifecycle(activeDirectTarget);
 
   const activeHarkUuid =
-    provider.id === "hark" && state.activeAccount?.providerId === "hark"
+    provider.id === "today" && state.activeAccount?.providerId === "today"
       ? state.activeAccount.uuid
       : null;
 
@@ -14072,7 +14072,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         if (
           saved &&
           currentModal.kind === "rename" &&
-          (currentModal.account.providerId === "hark" ||
+          (currentModal.account.providerId === "today" ||
             currentModal.account.providerId === "muse" ||
             currentModal.account.providerId === "dot") &&
           Boolean(currentModal.lightweightChat) !== Boolean(currentModal.account.lightweightChat)
