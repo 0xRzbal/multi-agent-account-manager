@@ -1898,6 +1898,11 @@ class AccountWebActivity : AppCompatActivity() {
                 if (isDestroyed || isFinishing || currentSpec !== spec) return@applyAndroidProxyIfNeeded
                 if (restoredUrl == null) {
                     created.loadUrl(spec.entryUrl)
+                } else if (isParkedThreadUrl(spec, restoredUrl)) {
+                    // Always reopen accounts on a fresh chat: a parked page that
+                    // sits on a conversation thread goes back to the entry page
+                    // instead of resuming that thread.
+                    created.loadUrl(spec.entryUrl)
                 } else {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         created.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -1936,6 +1941,21 @@ class AccountWebActivity : AppCompatActivity() {
             lower.startsWith("socks://") ||
             lower.startsWith("socks4://") ||
             lower.startsWith("socks5://")
+    }
+
+    private fun isParkedThreadUrl(spec: AndroidAccountSessionSpec, rawUrl: String): Boolean {
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+        if (uri.scheme != "https") return false
+        val host = uri.host?.lowercase().orEmpty()
+        val path = uri.path.orEmpty()
+        fun hostIs(domain: String) = host == domain || host.endsWith(".$domain")
+        return when (spec.providerId) {
+            "muse" -> hostIs("muse.ai") && ((path.startsWith("/c/") && path.length > 3) || (path.startsWith("/chat/") && path.length > 6) || (path.startsWith("/hatch/") && path.length > 7))
+            "cue" -> (hostIs("cue.im") || hostIs("manus.im")) && ((path.startsWith("/app/") && path.length > 5) || (path.startsWith("/task/") && path.length > 6) || (path.startsWith("/chat/") && path.length > 6))
+            "xiaodou" -> hostIs("doubao.com") && path.startsWith("/chat/") && path.length > 6
+            "dot" -> hostIs("chatgpt.com") && ((path.startsWith("/dots/") && path.length > 6) || (path.startsWith("/c/") && path.length > 3))
+            else -> false
+        }
     }
 
     private fun applyAndroidProxyIfNeeded(proxyUrl: String?, onReady: () -> Unit) {
