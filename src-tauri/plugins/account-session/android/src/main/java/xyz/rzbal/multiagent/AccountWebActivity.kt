@@ -624,13 +624,19 @@ class AccountWebActivity : AppCompatActivity() {
                       });
                     } catch (_) {}
                   };
-                  const hideMuseDots = () => {
+                  const dotSeen = window.__maamDotSeen || (window.__maamDotSeen = new WeakSet());
+                  const dotGroups = window.__maamDotGroups || (window.__maamDotGroups = new Map());
+                  const hideMuseDots = (root) => {
                     try {
                       if (!document.body) return;
+                      const scope = root && root.querySelectorAll ? root : document;
                       const all = [];
-                      collectDeep(document, all);
+                      if (scope !== document && scope.nodeType === 1) all.push(scope);
+                      collectDeep(scope, all);
                       // Strategy A: the dots are plain text.
                       all.forEach((el) => {
+                        if (dotSeen.has(el)) return;
+                        dotSeen.add(el);
                         if (!el.childNodes) return;
                         el.childNodes.forEach((cn) => {
                           if (cn.nodeType === 3) {
@@ -652,7 +658,6 @@ class AccountWebActivity : AppCompatActivity() {
                         }
                       });
                       // Strategy B: the dots are an icon-only button repeated once per message.
-                      const groups = new Map();
                       all.forEach((el) => {
                         const tag = el.tagName;
                         if (tag !== 'BUTTON' && tag !== 'A' && el.getAttribute('role') !== 'button') return;
@@ -661,21 +666,33 @@ class AccountWebActivity : AppCompatActivity() {
                         const r = el.getBoundingClientRect();
                         if (r.height < 10 || r.height > 44 || r.width < 10 || r.width > 64) return;
                         const svgEl = el.querySelector('svg'); const svgSig = svgEl ? (svgEl.innerHTML || '').length + ':' + (svgEl.innerHTML || '').slice(0, 48) : ''; const sig = tag + '|' + (el.getAttribute('class') || '') + '|' + Math.round(r.height) + 'x' + Math.round(r.width) + '|' + svgSig;
-                        if (!groups.has(sig)) groups.set(sig, []);
-                        groups.get(sig).push(el);
-                      });
-                      groups.forEach((els) => {
-                        if (els.length >= 2) els.forEach((el) => { el.style.display = 'none'; });
+                        if (!dotGroups.has(sig)) dotGroups.set(sig, []);
+                        const grp = dotGroups.get(sig);
+                        if (!grp.includes(el)) grp.push(el);
+                        if (grp.length >= 2) grp.forEach((e2) => { e2.style.display = 'none'; });
                       });
                     } catch (_) {}
                   };
                   let dotsTimer = 0;
-                  const scheduleDotsHide = () => {
+                  const dotRoots = new Set();
+                  const flushDotRoots = () => {
+                    dotsTimer = 0;
+                    if (dotRoots.size === 0) { hideMuseDots(document); return; }
+                    const roots = Array.from(dotRoots);
+                    dotRoots.clear();
+                    roots.forEach((r) => hideMuseDots(r));
+                  };
+                  const scheduleDotsHide = (muts) => {
+                    if (muts) {
+                      muts.forEach((m) => {
+                        m.addedNodes.forEach((n) => { if (n.nodeType === 1) dotRoots.add(n); });
+                      });
+                    }
                     if (dotsTimer) return;
-                    dotsTimer = window.setTimeout(() => { dotsTimer = 0; hideMuseDots(); }, 300);
+                    dotsTimer = window.setTimeout(flushDotRoots, 300);
                   };
                   const startDotsObserver = () => {
-                    hideMuseDots();
+                    hideMuseDots(document);
                     try {
                       const mo = new MutationObserver(scheduleDotsHide);
                       if (document.body) mo.observe(document.body, { childList: true, subtree: true });
@@ -2539,6 +2556,10 @@ class AccountWebActivity : AppCompatActivity() {
                 if (cleanUa != userAgentString) {
                     userAgentString = cleanUa
                 }
+            }
+            wv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                runCatching { wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true) }
             }
             if (!isPopup && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 runCatching {
