@@ -609,6 +609,40 @@ class AccountWebActivity : AppCompatActivity() {
                     });
                   }
                 }
+                                if (initHost === 'muse.ai' || initHost.endsWith('.muse.ai')) {
+                  const hideMuseDots = () => {
+                    try {
+                      document.querySelectorAll('button, a, span, div').forEach((el) => {
+                        if (el.dataset && el.dataset.maamDotsHidden) return;
+                        const tx = (el.textContent || '').replace(/\s/g, '');
+                        if (tx === '...' || tx === '…') {
+                          const r = el.getBoundingClientRect();
+                          if (r.height > 0 && r.height <= 40 && r.width <= 64) {
+                            el.style.display = 'none';
+                            el.dataset.maamDotsHidden = '1';
+                          }
+                        }
+                      });
+                    } catch (_) {}
+                  };
+                  let dotsTimer = 0;
+                  const scheduleDotsHide = () => {
+                    if (dotsTimer) return;
+                    dotsTimer = window.setTimeout(() => { dotsTimer = 0; hideMuseDots(); }, 300);
+                  };
+                  const startDotsObserver = () => {
+                    hideMuseDots();
+                    try {
+                      const mo = new MutationObserver(scheduleDotsHide);
+                      if (document.body) mo.observe(document.body, { childList: true, subtree: true });
+                    } catch (_) {}
+                  };
+                  if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', startDotsObserver);
+                  } else {
+                    startDotsObserver();
+                  }
+                }
                 if (!window.__maamDownloadNameHooked) {
                   window.__maamDownloadNameHooked = true;
                   document.addEventListener('click', (ev) => {
