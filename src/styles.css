@@ -10730,3 +10730,19 @@ body { background: var(--stage-bg); }
   align-self: center !important;
 }
 .wx-mobile .wx-mob-group-left { gap: 8px !important; }
+
+/* Group header: bottom border as an inset hairline aligned with the content */
+.wx-mobile .wx-mob-group-header {
+  border-bottom: none !important;
+  position: relative;
+}
+.wx-mobile .wx-mob-group-header::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 1px;
+  background: var(--wx-mob-divider);
+  pointer-events: none;
+}
