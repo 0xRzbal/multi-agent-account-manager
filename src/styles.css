@@ -10764,3 +10764,11 @@ body { background: var(--stage-bg); }
   white-space: nowrap !important;
   line-height: 1 !important;
 }
+
+/* Bottom nav and header: same length (16px insets, aligned with the cards), size matched */
+.wx-mobile .mobile-bottom-nav {
+  left: 16px !important;
+  right: 16px !important;
+  padding: 7px 12px !important;
+  border-radius: 26px !important;
+}
