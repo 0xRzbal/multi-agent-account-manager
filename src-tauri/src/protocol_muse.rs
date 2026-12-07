@@ -1712,7 +1712,7 @@ async fn process_muse_event_line(
           thread_url: None,
         }));
       }
-      if !code.is_empty() && code != "waiting_for_subagents" {
+      if !code.is_empty() && code != "waiting_for_subagents" && !state.saw_message_done {
         state.settle_deadline = None;
       }
       None
@@ -1840,11 +1840,10 @@ async fn process_muse_event_line(
           || (!state.last_activity_code.is_empty()
             && !is_muse_idle_activity(&state.last_activity_code)
             && state.last_activity_code != "waiting_for_subagents");
-        if still_working {
-          state.settle_deadline = None;
-        } else {
-          state.settle_deadline = Some(tokio::time::Instant::now() + Duration::from_secs(2));
-        }
+        state.settle_deadline = Some(
+          tokio::time::Instant::now()
+            + Duration::from_secs(if still_working { 8 } else { 2 }),
+        );
       }
       None
     }
@@ -1969,6 +1968,23 @@ async fn stream_muse_reply(
 
   while tokio::time::Instant::now() < idle_deadline && tokio::time::Instant::now() < hard_deadline {
     let now = tokio::time::Instant::now();
+    if state.saw_message_done
+      && (!state.reply_text.trim().is_empty() || !state.media.is_empty())
+      && state.last_text_at.elapsed() >= Duration::from_secs(15)
+    {
+      if let Some(approval) = conn.fetch_pending_approval(&ignored_approval_ids).await {
+        return ProtocolOutcome::NeedsApproval {
+          partial_text: state.reply_text,
+          thread_url: None,
+          approval,
+        };
+      }
+      return ProtocolOutcome::Ok(ProtocolReply {
+        text: state.reply_text,
+        media: state.media,
+        thread_url: None,
+      });
+    }
     if let Some(sd) = state.settle_deadline {
       if now >= sd {
         if let Some(approval) = conn.fetch_pending_approval(&ignored_approval_ids).await {
