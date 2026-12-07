@@ -610,17 +610,38 @@ class AccountWebActivity : AppCompatActivity() {
                   }
                 }
                                 if (initHost === 'muse.ai' || initHost.endsWith('.muse.ai')) {
+                  const MAAM_DOTS = new Set(['...', '…', '···', '⋯', '•••']);
                   const hideMuseDots = () => {
                     try {
+                      if (!document.body) return;
+                      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                      const parents = [];
+                      let node = walker.nextNode();
+                      while (node) {
+                        const tx = (node.textContent || '').replace(/\s/g, '');
+                        if (MAAM_DOTS.has(tx) && node.parentElement) parents.push(node.parentElement);
+                        node = walker.nextNode();
+                      }
+                      parents.forEach((el) => {
+                        let target = el;
+                        for (let i = 0; i < 3 && target; i++) {
+                          const r = target.getBoundingClientRect();
+                          if (r.height > 0 && r.height <= 48) {
+                            target.style.display = 'none';
+                            break;
+                          }
+                          target = target.parentElement;
+                        }
+                      });
                       document.querySelectorAll('button, a, span, div').forEach((el) => {
                         if (el.dataset && el.dataset.maamDotsHidden) return;
                         const tx = (el.textContent || '').replace(/\s/g, '');
-                        if (tx === '...' || tx === '…') {
-                          const r = el.getBoundingClientRect();
-                          if (r.height > 0 && r.height <= 40 && r.width <= 64) {
-                            el.style.display = 'none';
-                            el.dataset.maamDotsHidden = '1';
-                          }
+                        if (!MAAM_DOTS.has(tx)) return;
+                        if (el.querySelectorAll('*').length > 3) return;
+                        const r = el.getBoundingClientRect();
+                        if (r.height > 0 && r.height <= 48 && r.width <= 360) {
+                          el.style.display = 'none';
+                          el.dataset.maamDotsHidden = '1';
                         }
                       });
                     } catch (_) {}
