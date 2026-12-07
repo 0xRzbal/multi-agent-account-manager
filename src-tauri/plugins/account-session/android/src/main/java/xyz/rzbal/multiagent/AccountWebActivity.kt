@@ -610,39 +610,62 @@ class AccountWebActivity : AppCompatActivity() {
                   }
                 }
                                 if (initHost === 'muse.ai' || initHost.endsWith('.muse.ai')) {
+                  try {
+                    const dotStyle = document.createElement('style');
+                    dotStyle.textContent = '[class*="ellipsis" i],[class*="kebab" i],[class*="message-action" i],[class*="msg-action" i],[class*="more-action" i]{display:none!important}';
+                    (document.head || document.documentElement).appendChild(dotStyle);
+                  } catch (_) {}
                   const MAAM_DOTS = new Set(['...', '…', '···', '⋯', '•••']);
+                  const collectDeep = (root, acc) => {
+                    try {
+                      root.querySelectorAll('*').forEach((el) => {
+                        acc.push(el);
+                        if (el.shadowRoot) collectDeep(el.shadowRoot, acc);
+                      });
+                    } catch (_) {}
+                  };
                   const hideMuseDots = () => {
                     try {
                       if (!document.body) return;
-                      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-                      const parents = [];
-                      let node = walker.nextNode();
-                      while (node) {
-                        const tx = (node.textContent || '').replace(/\s/g, '');
-                        if (MAAM_DOTS.has(tx) && node.parentElement) parents.push(node.parentElement);
-                        node = walker.nextNode();
-                      }
-                      parents.forEach((el) => {
-                        let target = el;
-                        for (let i = 0; i < 3 && target; i++) {
-                          const r = target.getBoundingClientRect();
-                          if (r.height > 0 && r.height <= 48) {
-                            target.style.display = 'none';
-                            break;
+                      const all = [];
+                      collectDeep(document, all);
+                      // Strategy A: the dots are plain text.
+                      all.forEach((el) => {
+                        if (!el.childNodes) return;
+                        el.childNodes.forEach((cn) => {
+                          if (cn.nodeType === 3) {
+                            const tx = (cn.textContent || '').replace(/\s/g, '');
+                            if (MAAM_DOTS.has(tx)) {
+                              let target = el;
+                              for (let i = 0; i < 3 && target; i++) {
+                                const r = target.getBoundingClientRect();
+                                if (r.height > 0 && r.height <= 48) { target.style.display = 'none'; break; }
+                                target = target.parentElement;
+                              }
+                            }
                           }
-                          target = target.parentElement;
+                        });
+                        const tx = (el.textContent || '').replace(/\s/g, '');
+                        if (MAAM_DOTS.has(tx) && el.querySelectorAll('*').length <= 3) {
+                          const r = el.getBoundingClientRect();
+                          if (r.height > 0 && r.height <= 48 && r.width <= 360) el.style.display = 'none';
                         }
                       });
-                      document.querySelectorAll('button, a, span, div').forEach((el) => {
-                        if (el.dataset && el.dataset.maamDotsHidden) return;
-                        const tx = (el.textContent || '').replace(/\s/g, '');
-                        if (!MAAM_DOTS.has(tx)) return;
-                        if (el.querySelectorAll('*').length > 3) return;
+                      // Strategy B: the dots are an icon-only button repeated once per message.
+                      const groups = new Map();
+                      all.forEach((el) => {
+                        const tag = el.tagName;
+                        if (tag !== 'BUTTON' && tag !== 'A' && el.getAttribute('role') !== 'button') return;
+                        if ((el.textContent || '').trim() !== '') return;
+                        if (!el.querySelector('svg')) return;
                         const r = el.getBoundingClientRect();
-                        if (r.height > 0 && r.height <= 48 && r.width <= 360) {
-                          el.style.display = 'none';
-                          el.dataset.maamDotsHidden = '1';
-                        }
+                        if (r.height < 10 || r.height > 44 || r.width < 10 || r.width > 64) return;
+                        const sig = tag + '|' + (el.getAttribute('class') || '') + '|' + Math.round(r.height) + 'x' + Math.round(r.width);
+                        if (!groups.has(sig)) groups.set(sig, []);
+                        groups.get(sig).push(el);
+                      });
+                      groups.forEach((els) => {
+                        if (els.length >= 2) els.forEach((el) => { el.style.display = 'none'; });
                       });
                     } catch (_) {}
                   };
