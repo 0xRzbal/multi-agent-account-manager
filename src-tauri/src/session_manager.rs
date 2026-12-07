@@ -21759,12 +21759,9 @@ impl SessionManager {
           .position(|g| g.id == group_id)
           .ok_or_else(|| "未找到对应的群聊".to_string())?;
 
+        let reap_now = now_ms();
         for m in locked.store.group_chats[g_idx].messages.iter_mut() {
-          let in_flight = m
-            .sender
-            .as_ref()
-            .is_some_and(|s| locked.in_flight_group_members.contains_key(s));
-          if in_flight {
+          if m.created_at_ms + 120_000 > reap_now {
             continue;
           }
           match m.status {

@@ -1935,10 +1935,16 @@ fn migrate_hark_keys_to_today(store: &mut AccountsStoreFile) -> bool {
       acc.lightweight_chat = false;
       changed = true;
     }
-    for m in acc.messages.iter_mut() {
+  }
+  for rec in store.cue_direct_chats.iter_mut() {
+    if rec.provider_id.as_ref().is_some_and(|p| p.as_str() == "hark") {
+      rec.provider_id = Some(ProviderId::today());
+      changed = true;
+    }
+    for m in rec.messages.iter_mut() {
       changed |= conv_msg(m);
     }
-    for topic in acc.archived_topics.iter_mut() {
+    for topic in rec.archived_topics.iter_mut() {
       for m in topic.messages.iter_mut() {
         changed |= conv_msg(m);
       }
@@ -1992,11 +1998,11 @@ fn reap_stale_reply_statuses(store: &mut AccountsStoreFile) -> bool {
       changed |= reap(m);
     }
   }
-  for acc in store.accounts.iter_mut() {
-    for m in acc.messages.iter_mut() {
+  for rec in store.cue_direct_chats.iter_mut() {
+    for m in rec.messages.iter_mut() {
       changed |= reap(m);
     }
-    for topic in acc.archived_topics.iter_mut() {
+    for topic in rec.archived_topics.iter_mut() {
       for m in topic.messages.iter_mut() {
         changed |= reap(m);
       }
