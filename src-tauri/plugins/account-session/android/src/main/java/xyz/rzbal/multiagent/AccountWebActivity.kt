@@ -206,7 +206,7 @@ class AccountWebActivity : AppCompatActivity() {
                 if (window.__maamNetHooked) return;
                 window.__maamNetHooked = true;
                 const initHost = (location.hostname || '').toLowerCase();
-                const isPrimaryHost = initHost === 'muse.ai' || initHost.endsWith('.muse.ai') || initHost === 'app.hark.com' || initHost.endsWith('.hark.com') || initHost === 'cue.im' || initHost.endsWith('.cue.im') || initHost === 'manus.im' || initHost.endsWith('.manus.im') || initHost === 'doubao.com' || initHost.endsWith('.doubao.com');
+                const isPrimaryHost = initHost === 'muse.ai' || initHost.endsWith('.muse.ai') || initHost === 'app.hark.com' || initHost.endsWith('.hark.com') || initHost === 'cue.im' || initHost.endsWith('.cue.im') || initHost === 'manus.im' || initHost.endsWith('.manus.im') || initHost === 'doubao.com' || initHost.endsWith('.doubao.com') || initHost === 'today.ai' || initHost.endsWith('.today.ai');
                 const setQuota = (text, pct) => {
                   if (!text) return;
                   const cleanPct = typeof pct === 'number' && Number.isFinite(pct)
@@ -433,6 +433,56 @@ class AccountWebActivity : AppCompatActivity() {
                   } catch (_) {
                   } finally {
                     window.__maamQuotaInflight = false;
+                  }
+                };
+                window.__maamRefreshTodayQuota = async (force) => {
+                  if (window.__maamTodayQuotaInflight) return;
+                  const nowT = Date.now();
+                  if (!force && window.__maamTodayQuotaFetchedAt && nowT - window.__maamTodayQuotaFetchedAt < 90000) return;
+                  const curHostT = (location.hostname || '').toLowerCase();
+                  if (curHostT !== 'today.ai' && !curHostT.endsWith('.today.ai')) return;
+                  window.__maamTodayQuotaInflight = true;
+                  try {
+                    const fetchFnT = window.__maamOrigFetch || window.fetch;
+                    const tokRes = await fetchFnT.call(window, '/api/token', {
+                      method: 'POST',
+                      credentials: 'include',
+                      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                      body: JSON.stringify({ audience: 'https://api.today.ai', expiresIn: 3600 })
+                    });
+                    if (tokRes && tokRes.ok) {
+                      const tokData = await tokRes.json().catch(() => null);
+                      const tokenT = typeof tokData === 'string' ? tokData : (tokData && (tokData.token || tokData.accessToken || tokData.jwt || tokData.idToken)) || '';
+                      if (tokenT) {
+                        const stRes = await fetchFnT.call(window, 'https://api.today.ai/v1/pricing/status', {
+                          credentials: 'omit',
+                          headers: { Accept: 'application/json', Authorization: 'Bearer ' + tokenT }
+                        });
+                        if (stRes && stRes.ok) {
+                          const dataT = await stRes.json();
+                          const usageT = (dataT && dataT.usage) || dataT || {};
+                          const remT = typeof usageT.remainingPercent === 'number' ? usageT.remainingPercent : null;
+                          const dispT = (usageT.breakdown && usageT.breakdown.display) || {};
+                          const remTextT = (typeof dispT.remainingPercentText === 'string' && dispT.remainingPercentText) || (typeof usageT.progressText === 'string' && usageT.progressText) || (remT !== null ? (Math.round(remT) + '% left') : '');
+                          if (remT !== null || remTextT) {
+                            window.__maamTodayQuotaFetchedAt = Date.now();
+                            saveDetail({
+                              planLabel: 'Usage',
+                              planValue: remTextT,
+                              planSubtext: typeof dispT.totalUsedText === 'string' ? dispT.totalUsedText : null,
+                              planUsedPercent: remT !== null ? Math.max(0, Math.min(100, 100 - remT)) : null,
+                              extraLabel: null,
+                              extraValue: null,
+                              extraSubtext: null,
+                              extraUsedPercent: null
+                            });
+                          }
+                        }
+                      }
+                    }
+                  } catch (_) {
+                  } finally {
+                    window.__maamTodayQuotaInflight = false;
                   }
                 };
                 const inspectNode = (node, depth, skipSub) => {
@@ -794,7 +844,8 @@ class AccountWebActivity : AppCompatActivity() {
                 if (tAuth.state === 'invalid') return makeLoggedOut();
                 if (tAuth.state === 'ok') {
                 const av2 = tAuth.image || extractAvatar();
-                return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || emailHintFromPage(), avatar: av2, quotaText: '', quotaPct: -1, quotaDetail: '' };
+                const qT = window.__maamQuota || null;
+              return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || emailHintFromPage(), avatar: av2, quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: '' };
                 }
                 }
           const isDomLoginSuspected =
@@ -1017,6 +1068,9 @@ class AccountWebActivity : AppCompatActivity() {
                 }
                 if ((host === 'app.hark.com' || host.endsWith('.hark.com')) && typeof window.__maamRefreshHarkQuota === 'function') {
                   window.__maamRefreshHarkQuota(false);
+                }
+                if ((host === 'today.ai' || host.endsWith('.today.ai')) && typeof window.__maamRefreshTodayQuota === 'function') {
+                  window.__maamRefreshTodayQuota(false);
                 }
                 let qText = isCustom ? '' : '正在同步额度…';
                 let qPct = -1;
