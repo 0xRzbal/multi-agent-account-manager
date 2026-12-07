@@ -172,7 +172,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         short_name: "Today".to_string(),
         enabled: true,
         status_text: "Enabled".to_string(),
-        entry_url: "https://today.ai/login".to_string(),
+        entry_url: "https://today.ai/today".to_string(),
         homepage_url: "https://today.ai/".to_string(),
         callback_origins: vec![
           "https://today.ai".to_string(),

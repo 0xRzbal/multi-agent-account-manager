@@ -815,38 +815,39 @@ class AccountWebActivity : AppCompatActivity() {
                     return makeLoading();
                   }
                 }
-                if (/^\/(login|signin|signup|auth|sso|verify-phone)(?:\/|$)/.test(path)) {
-                  return makeLoggedOut();
-                }
                 const bodyText = (document.body && document.body.innerText) || '';
                 const isTodayHost = host === 'today.ai' || host.endsWith('.today.ai');
                 if (isTodayHost) {
-                const tAuth = window.__maamTodayAuth || (window.__maamTodayAuth = { state: 'unknown', at: 0, name: '', email: '', image: '' });
-                const tStale = Date.now() - tAuth.at > 8000;
-                if (tAuth.state === 'unknown' || tAuth.state === 'checking' || (tAuth.state === 'error' && tStale)) {
-                if (tAuth.state !== 'checking') {
-                tAuth.state = 'checking'; tAuth.at = Date.now();
-                fetch('/api/token', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ audience: 'https://api.today.ai', expiresIn: 3600 }) })
-                .then(r => {
-                if (r.ok) {
-                tAuth.state = 'ok'; tAuth.at = Date.now();
-                fetch('https://auth.today.ai/api/auth/get-session', { credentials: 'include', headers: { 'Accept': 'application/json' } })
-                .then(r2 => r2.ok ? r2.json() : null)
-                .then(j => { const u = j && (j.user || (j.session && j.session.user)); if (u) { tAuth.name = String(u.name || tAuth.name || ''); tAuth.email = String(u.email || tAuth.email || ''); tAuth.image = String(u.image || tAuth.image || ''); } })
-                .catch(() => {});
-                } else if (r.status === 401 || r.status === 403) { tAuth.state = 'invalid'; tAuth.at = Date.now(); }
-                else { tAuth.state = 'error'; tAuth.at = Date.now(); }
-                })
-                .catch(() => { tAuth.state = 'error'; tAuth.at = Date.now(); });
+                  const tAuth = window.__maamTodayAuth || (window.__maamTodayAuth = { state: 'unknown', at: 0, name: '', email: '', image: '' });
+                  const tStale = Date.now() - tAuth.at > 8000;
+                  if (tAuth.state === 'ok') {
+                    if (typeof window.__maamRefreshTodayQuota === 'function') { window.__maamRefreshTodayQuota(false); }
+                    let qT = window.__maamQuota || null;
+                    if (!qT) { try { qT = JSON.parse(localStorage.getItem('__maam_cached_quota__') || 'null'); } catch (_) {} }
+                    return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || typed, avatar: tAuth.image || '', quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: '' };
+                  }
+                  if (tAuth.state === 'invalid' && !tStale) return makeLoggedOut();
+                  if (tAuth.state !== 'checking') {
+                    tAuth.state = 'checking'; tAuth.at = Date.now();
+                    const fetchFnT = window.__maamOrigFetch || window.fetch;
+                    fetchFnT.call(window, '/api/token', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ audience: 'https://api.today.ai', expiresIn: 3600 }) })
+                    .then(r => {
+                      if (r.ok) {
+                        tAuth.state = 'ok'; tAuth.at = Date.now();
+                        const fetchFnS = window.__maamOrigFetch || window.fetch;
+                        fetchFnS.call(window, 'https://auth.today.ai/api/auth/get-session', { credentials: 'include', headers: { 'Accept': 'application/json' } })
+                        .then(r2 => r2.ok ? r2.json() : null)
+                        .then(j => { const u = j && (j.user || (j.session && j.session.user)); if (u) { tAuth.name = String(u.name || tAuth.name || ''); tAuth.email = String(u.email || tAuth.email || ''); tAuth.image = String(u.image || tAuth.image || ''); } })
+                        .catch(() => {});
+                      } else if (r.status === 401 || r.status === 403) { tAuth.state = 'invalid'; tAuth.at = Date.now(); }
+                      else { tAuth.state = 'error'; tAuth.at = Date.now(); }
+                    })
+                    .catch(() => { tAuth.state = 'error'; tAuth.at = Date.now(); });
+                  }
+                  return makeLoading();
                 }
-                return makeLoading();
-                }
-                if (tAuth.state === 'invalid') return makeLoggedOut();
-                if (tAuth.state === 'ok') {
-                const av2 = tAuth.image || extractAvatar();
-                const qT = window.__maamQuota || null;
-              return { auth: true, loggedOut: false, typed: tAuth.name || typed, email: tAuth.email || emailHintFromPage(), avatar: av2, quotaText: qT ? (qT.text || '') : '', quotaPct: qT && typeof qT.pct === 'number' ? qT.pct : -1, quotaDetail: '' };
-                }
+                if (/^\/(login|signin|signup|auth|sso|verify-phone)(?:\/|$)/.test(path)) {
+                  return makeLoggedOut();
                 }
           const isDomLoginSuspected =
                   (!hasChatComposer && !/^\/(settings|profile|account)\b/.test(path) && hasVisibleLoginInput()) ||
