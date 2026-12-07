@@ -2649,7 +2649,7 @@ function renderDesktopContactsTab(
       (e.command || "").toLowerCase().includes(q)
   );
   const extCollapsed = !q && desktopCollapsedGroups.has("ext:all");
-  const extSectionHtml = `
+  const extSectionHtml = extAgents.length === 0 ? "" : `
     <div class="wx-contact-section">
       <div class="wx-group-head" data-toggle-desktop-group="ext:all">
         <span class="wx-chevron">${extCollapsed ? ICON_CHEVRON_RIGHT : ICON_CHEVRON_DOWN}</span>
@@ -6541,7 +6541,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
     : extAgents;
   const extCollapsed = !forceExpand && mobileCollapsedGroups.has("external");
   const extSectionHtml =
-    query && filteredExts.length === 0
+    filteredExts.length === 0
       ? ""
       : `
         <div class="qq-section">
