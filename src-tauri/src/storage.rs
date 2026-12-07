@@ -2011,6 +2011,70 @@ fn reap_stale_reply_statuses(store: &mut AccountsStoreFile) -> bool {
   changed
 }
 
+fn purge_non_muse(store: &mut AccountsStoreFile) -> bool {
+  let mut changed = false;
+  let mut purged: Vec<AccountKey> = Vec::new();
+  store.accounts.retain(|a| {
+    if a.provider_id.is_muse() {
+      true
+    } else {
+      purged.push(AccountKey {
+        provider_id: a.provider_id.clone(),
+        uuid: a.uuid.clone(),
+      });
+      false
+    }
+  });
+  if !purged.is_empty() {
+    changed = true;
+    for k in purged.iter() {
+      if !store.pending_cleanup.contains(k) {
+        store.pending_cleanup.push(k.clone());
+      }
+    }
+  }
+  if store
+    .last_committed
+    .as_ref()
+    .is_some_and(|k| !k.provider_id.is_muse())
+  {
+    store.last_committed = None;
+    changed = true;
+  }
+  for g in store.group_chats.iter_mut() {
+    let before = g.members.len();
+    g.members.retain(|k| k.provider_id.is_muse());
+    changed |= g.members.len() != before;
+    let before = g.member_roles.len();
+    g.member_roles.retain(|r| r.member.provider_id.is_muse());
+    changed |= g.member_roles.len() != before;
+    let before = g.thread_bindings.len();
+    g.thread_bindings.retain(|b| b.member.provider_id.is_muse());
+    changed |= g.thread_bindings.len() != before;
+    let before = g.messages.len();
+    g.messages
+      .retain(|m| m.sender.as_ref().is_none_or(|s| s.provider_id.is_muse()));
+    changed |= g.messages.len() != before;
+    for m in g.messages.iter_mut() {
+      m.targets.retain(|k| k.provider_id.is_muse());
+    }
+  }
+  let before = store.cue_direct_chats.len();
+  store
+    .cue_direct_chats
+    .retain(|r| r.provider_id.as_ref().is_none_or(|p| p.is_muse()));
+  changed |= store.cue_direct_chats.len() != before;
+  if !store.external_agents.is_empty() {
+    store.external_agents.clear();
+    changed = true;
+  }
+  if !store.custom_providers.is_empty() {
+    store.custom_providers.clear();
+    changed = true;
+  }
+  changed
+}
+
 pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
   if !path.exists() {
     return LoadedAccountsStore {
@@ -2055,6 +2119,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
 
   let provider_migrated = migrate_hark_keys_to_today(&mut store);
   let reaped = reap_stale_reply_statuses(&mut store);
+  let purged_non_muse = purge_non_muse(&mut store);
 
   let conflicts = detect_conflicts(&store.accounts);
   if !conflicts.is_empty() {
@@ -2066,7 +2131,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     };
   }
 
-  if migrated || provider_migrated || reaped {
+  if migrated || provider_migrated || reaped || purged_non_muse {
     if let Err(err) = save_store_atomic(path, &store) {
       return LoadedAccountsStore {
         store,

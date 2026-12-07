@@ -2387,7 +2387,7 @@ class AccountWebActivity : AppCompatActivity() {
             this, spec.viewInstanceId.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val label = headerTitleView.text?.toString()?.ifBlank { null } ?: "AI Account Manager"
+        val label = headerTitleView.text?.toString()?.ifBlank { null } ?: "Multi-Muse"
         val notif = NotificationCompat.Builder(this, "ai-replies")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(label)

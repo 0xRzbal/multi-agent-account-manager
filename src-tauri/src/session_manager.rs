@@ -35,7 +35,7 @@ use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;
 
-pub const APP_TITLE: &str = "AI Account Manager";
+pub const APP_TITLE: &str = "Multi-Muse";
 const MAX_GROUP_MEMBERS: usize = 30;
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
 const REVIEW_FALLBACK_CHAR_LIMIT: usize = 4500;
@@ -5475,7 +5475,7 @@ impl SessionManager {
     }
     let payload = AiReplyNotificationPayload {
       kind: "test".to_string(),
-      title: "AI Account Manager · Notification test".to_string(),
+      title: "Multi-Muse · Notification test".to_string(),
       body: "AI reply notifications enabled".to_string(),
       provider_id: None,
       account_uuid: None,
@@ -5496,11 +5496,11 @@ impl SessionManager {
           perm = notif.request_permission().unwrap_or(PermissionState::Denied);
         }
         if perm != PermissionState::Granted {
-          return Err("Notification permission not granted. Allow AI Account Manager to send notifications in system settings".to_string());
+          return Err("Notification permission not granted. Allow Multi-Muse to send notifications in system settings".to_string());
         }
         notif
           .builder()
-          .title("AI Account Manager · Notification test")
+          .title("Multi-Muse · Notification test")
           .body("AI reply notifications enabled")
           .icon_color("#0A84FF")
           .group("ai-replies")
