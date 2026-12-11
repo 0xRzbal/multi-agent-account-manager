@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.content.pm.PackageManager
@@ -24,6 +25,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.LocaleList
 import android.os.Message
 import android.provider.MediaStore
 import android.text.TextUtils
@@ -33,6 +35,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.DownloadListener
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
@@ -77,11 +80,23 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 import java.net.URLDecoder
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 class AccountWebActivity : AppCompatActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        val locale = Locale.US
+        Locale.setDefault(locale)
+        TimeZone.setDefault(TimeZone.getTimeZone(US_TIMEZONE_ID))
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        config.setLocales(LocaleList(locale))
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
 
     private lateinit var headerTitleView: TextView
     private lateinit var backBtn: Button
@@ -198,6 +213,9 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val US_TIMEZONE_ID = "America/New_York"
+        private const val US_ACCEPT_LANGUAGE = "en-US,en;q=0.9"
+
         private const val QUOTA_HOOK_INIT_SCRIPT = """
             (() => {
               try {
@@ -1498,7 +1516,7 @@ class AccountWebActivity : AppCompatActivity() {
                 val target = popupWebView ?: mainWebView
                 if (target != null) {
                     if (target.url.isNullOrBlank()) {
-                        currentSpec?.let { target.loadUrl(it.entryUrl) }
+                        currentSpec?.let { loadUsUrl(target, it.entryUrl) }
                     } else {
                         target.reload()
                     }
@@ -1917,6 +1935,16 @@ class AccountWebActivity : AppCompatActivity() {
                     uiHandler.post { handleWebPermissionRequest(request) }
                 }
 
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?,
+                ) {
+                    val uri = origin?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    val allowed = uri != null &&
+                        AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
+                    callback?.invoke(origin, allowed, false)
+                }
+
                 override fun onPermissionRequestCanceled(request: PermissionRequest) {
                     if (pendingWebPermissionRequest === request) {
                         pendingWebPermissionRequest = null
@@ -1992,12 +2020,12 @@ class AccountWebActivity : AppCompatActivity() {
             applyAndroidProxyIfNeeded(spec.proxyUrl) {
                 if (isDestroyed || isFinishing || currentSpec !== spec) return@applyAndroidProxyIfNeeded
                 if (restoredUrl == null) {
-                    created.loadUrl(spec.entryUrl)
+                    loadUsUrl(created, spec.entryUrl)
                 } else if (isParkedThreadUrl(spec, restoredUrl)) {
                     // Always reopen accounts on a fresh chat: a parked page that
                     // sits on a conversation thread goes back to the entry page
                     // instead of resuming that thread.
-                    created.loadUrl(spec.entryUrl)
+                    loadUsUrl(created, spec.entryUrl)
                 } else {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         created.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -2212,6 +2240,16 @@ class AccountWebActivity : AppCompatActivity() {
 
             override fun onPermissionRequest(request: PermissionRequest) {
                 uiHandler.post { handleWebPermissionRequest(request) }
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?,
+            ) {
+                val uri = origin?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                val allowed = uri != null &&
+                    AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
+                callback?.invoke(origin, allowed, false)
             }
 
             override fun onPermissionRequestCanceled(request: PermissionRequest) {
@@ -2524,6 +2562,10 @@ class AccountWebActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadUsUrl(view: WebView, url: String) {
+        view.loadUrl(url, mapOf("Accept-Language" to US_ACCEPT_LANGUAGE))
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureAccountWebView(
         wv: WebView,
@@ -2547,6 +2589,7 @@ class AccountWebActivity : AppCompatActivity() {
                 allowFileAccess = false
                 allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = false
+                setGeolocationEnabled(true)
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE

@@ -74,6 +74,7 @@ pub fn open_external_browser(url: &str) -> Result<(), String> {
 }
 
 pub const SUPPORTS_ACCOUNT_PROXY: bool = true;
+pub const DEFAULT_US_TIMEZONE: &str = "America/New_York";
 
 pub fn parse_account_timezone(raw: &str) -> Result<Option<String>, String> {
   let trimmed = raw.trim();
@@ -107,6 +108,98 @@ pub fn parse_account_timezone(raw: &str) -> Result<Option<String>, String> {
 #[cfg_attr(all(not(desktop), not(mobile)), allow(dead_code))]
 pub fn build_timezone_override_init_js(timezone: &str) -> String {
   let tz_json = serde_json::to_string(timezone).unwrap_or_else(|_| "\"UTC\"".to_string());
+  let us_coordinates = match timezone {
+    "America/New_York" | "America/Detroit" => Some((40.7128, -74.0060)),
+    "America/Chicago" => Some((41.8781, -87.6298)),
+    "America/Denver" => Some((39.7392, -104.9903)),
+    "America/Phoenix" => Some((33.4484, -112.0740)),
+    "America/Los_Angeles" => Some((34.0522, -118.2437)),
+    "America/Anchorage" => Some((61.2181, -149.9003)),
+    "Pacific/Honolulu" => Some((21.3099, -157.8581)),
+    _ => None,
+  };
+  let us_location_script = us_coordinates
+    .map(|(latitude, longitude)| {
+      format!(
+        r#"(() => {{
+  const marker = '{timezone}:{latitude}:{longitude}';
+  if (window.__maamUsBrowserLocation === marker) return;
+  window.__maamUsBrowserLocation = marker;
+  const defineValue = (target, property, value) => {{
+    try {{
+      Object.defineProperty(target, property, {{
+        configurable: true,
+        enumerable: true,
+        get: () => value,
+      }});
+    }} catch (_) {{}}
+  }};
+  defineValue(navigator, 'language', 'en-US');
+  defineValue(navigator, 'languages', Object.freeze(['en-US', 'en']));
+  try {{ document.documentElement.lang = 'en-US'; }} catch (_) {{}}
+  const makePosition = () => ({{
+    coords: {{
+      latitude: {latitude},
+      longitude: {longitude},
+      accuracy: 25,
+      altitude: null,
+      altitudeAccuracy: null,
+      heading: null,
+      speed: null,
+    }},
+    timestamp: Date.now(),
+  }});
+  let nextWatchId = 0;
+  const watchers = new Map();
+  const geolocation = {{
+    getCurrentPosition(success) {{
+      if (typeof success === 'function') {{
+        window.setTimeout(() => success(makePosition()), 0);
+      }}
+    }},
+    watchPosition(success) {{
+      const id = ++nextWatchId;
+      if (typeof success === 'function') {{
+        watchers.set(id, window.setInterval(() => success(makePosition()), 30000));
+        window.setTimeout(() => success(makePosition()), 0);
+      }}
+      return id;
+    }},
+    clearWatch(id) {{
+      const timer = watchers.get(id);
+      if (timer !== undefined) window.clearInterval(timer);
+      watchers.delete(id);
+    }},
+  }};
+  defineValue(navigator, 'geolocation', geolocation);
+  try {{
+    const permissions = navigator.permissions;
+    if (permissions && typeof permissions.query === 'function' && !permissions.__maamUsQuery) {{
+      const nativeQuery = permissions.query.bind(permissions);
+      Object.defineProperty(permissions, 'query', {{
+        configurable: true,
+        writable: true,
+        value: (descriptor) => {{
+          if (descriptor && descriptor.name === 'geolocation') {{
+            return Promise.resolve({{
+              name: 'geolocation',
+              state: 'granted',
+              onchange: null,
+              addEventListener() {{}},
+              removeEventListener() {{}},
+              dispatchEvent() {{ return false; }},
+            }});
+          }}
+          return nativeQuery(descriptor);
+        }},
+      }});
+      try {{ permissions.__maamUsQuery = true; }} catch (_) {{}}
+    }}
+  }} catch (_) {{}}
+}})();"#
+      )
+    })
+    .unwrap_or_default();
   format!(
     r#"(() => {{
   const TZ = {tz_json};
@@ -123,7 +216,6 @@ pub fn build_timezone_override_init_js(timezone: &str) -> String {
   window.__maamTimezoneOverride = TZ;
 
   const nativeResolvedOptions = NativeDTF.prototype.resolvedOptions;
-  const nativeFormat = NativeDTF.prototype.format;
   const nativeFormatToParts = NativeDTF.prototype.formatToParts;
   const nativeValueOf = NativeDate.prototype.valueOf;
   const nativeGetUTCFullYear = NativeDate.prototype.getUTCFullYear;
@@ -187,11 +279,12 @@ pub fn build_timezone_override_init_js(timezone: &str) -> String {
   }};
 
   const WrappedDTF = function DateTimeFormat(locales, options) {{
+    const nextLocales = locales === undefined ? 'en-US' : locales;
     const nextOpts = injectTzOpt(options);
     if (new.target) {{
-      return new NativeDTF(locales, nextOpts);
+      return new NativeDTF(nextLocales, nextOpts);
     }}
-    return NativeDTF(locales, nextOpts);
+    return NativeDTF(nextLocales, nextOpts);
   }};
   WrappedDTF.prototype = NativeDTF.prototype;
   WrappedDTF.supportedLocalesOf = NativeDTF.supportedLocalesOf.bind(NativeDTF);
@@ -341,13 +434,13 @@ pub fn build_timezone_override_init_js(timezone: &str) -> String {
     return dp.toDateString.call(this) + ' ' + dp.toTimeString.call(this);
   }};
   dp.toLocaleString = function (locales, options) {{
-    return nativeToLocaleString.call(this, locales, injectTzOpt(options));
+    return nativeToLocaleString.call(this, locales === undefined ? 'en-US' : locales, injectTzOpt(options));
   }};
   dp.toLocaleDateString = function (locales, options) {{
-    return nativeToLocaleDateString.call(this, locales, injectTzOpt(options));
+    return nativeToLocaleDateString.call(this, locales === undefined ? 'en-US' : locales, injectTzOpt(options));
   }};
   dp.toLocaleTimeString = function (locales, options) {{
-    return nativeToLocaleTimeString.call(this, locales, injectTzOpt(options));
+    return nativeToLocaleTimeString.call(this, locales === undefined ? 'en-US' : locales, injectTzOpt(options));
   }};
 
   const _origResolved = nativeResolvedOptions;
@@ -356,8 +449,8 @@ pub fn build_timezone_override_init_js(timezone: &str) -> String {
       return _origResolved.call(this);
     }};
   }}
-  void nativeFormat;
-}})();"#
+}})();
+{us_location_script}"#
   )
 }
 

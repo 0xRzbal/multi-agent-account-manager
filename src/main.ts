@@ -74,7 +74,7 @@ type AccountDraft = {
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
   { label: "Follow system", value: "" },
-  { label: "New York", value: "America/New_York" },
+  { label: "New York (US standby)", value: "America/New_York" },
   { label: "Los Angeles", value: "America/Los_Angeles" },
   { label: "London", value: "Europe/London" },
   { label: "Tokyo", value: "Asia/Tokyo" },
@@ -9077,7 +9077,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       proxyViaRelayDraft: false,
       proxyPoolIdDraft: "",
       proxyPoolNodeIdDraft: "",
-      timezoneDraft: "",
+      timezoneDraft: "America/New_York",
       cookieDraft: "",
     });
   };
@@ -11952,7 +11952,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   const openAddModal = async () => {
-    await setModal({ kind: "add", providerId: provider.id, draft: "", proxyDraft: "", proxyViaRelayDraft: false, proxyPoolIdDraft: "", proxyPoolNodeIdDraft: "", timezoneDraft: "", cookieDraft: "" });
+    await setModal({ kind: "add", providerId: provider.id, draft: "", proxyDraft: "", proxyViaRelayDraft: false, proxyPoolIdDraft: "", proxyPoolNodeIdDraft: "", timezoneDraft: "America/New_York", cookieDraft: "" });
   };
   document.querySelector("#add-account-btn")?.addEventListener("click", openAddModal);
   document.querySelector("#stage-add-btn")?.addEventListener("click", openAddModal);

@@ -1973,6 +1973,19 @@ fn migrate_hark_keys_to_today(store: &mut AccountsStoreFile) -> bool {
   changed
 }
 
+fn default_muse_accounts_to_us_timezone(store: &mut AccountsStoreFile) -> bool {
+  let mut changed = false;
+  for acc in store.accounts.iter_mut() {
+    if acc.provider_id.is_muse()
+      && acc.timezone.as_deref() != Some(crate::platform::DEFAULT_US_TIMEZONE)
+    {
+      acc.timezone = Some(crate::platform::DEFAULT_US_TIMEZONE.to_string());
+      changed = true;
+    }
+  }
+  changed
+}
+
 fn reap_stale_reply_statuses(store: &mut AccountsStoreFile) -> bool {
   fn reap(m: &mut GroupChatMessage) -> bool {
     match m.status {
@@ -2120,6 +2133,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
   let provider_migrated = migrate_hark_keys_to_today(&mut store);
   let reaped = reap_stale_reply_statuses(&mut store);
   let purged_non_muse = purge_non_muse(&mut store);
+  let us_timezone_defaulted = default_muse_accounts_to_us_timezone(&mut store);
 
   let conflicts = detect_conflicts(&store.accounts);
   if !conflicts.is_empty() {
@@ -2131,7 +2145,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     };
   }
 
-  if migrated || provider_migrated || reaped || purged_non_muse {
+  if migrated || provider_migrated || reaped || purged_non_muse || us_timezone_defaulted {
     if let Err(err) = save_store_atomic(path, &store) {
       return LoadedAccountsStore {
         store,

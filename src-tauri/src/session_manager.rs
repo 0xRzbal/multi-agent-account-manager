@@ -6534,7 +6534,11 @@ impl SessionManager {
     let effective_via_relay = clean_pool_id.is_none()
       && proxy_url.is_some()
       && proxy_via_relay.unwrap_or(false);
-    let timezone = platform::parse_account_timezone(raw_timezone.unwrap_or_default())?;
+    let timezone = platform::parse_account_timezone(raw_timezone.unwrap_or_default())?.or_else(|| {
+      provider_id
+        .is_muse()
+        .then(|| platform::DEFAULT_US_TIMEZONE.to_string())
+    });
     let mut proxy_raw = proxy_url.clone().unwrap_or_default();
 
     let cookie_raw_opt = raw_cookies
@@ -18693,8 +18697,12 @@ impl SessionManager {
       (spec, target_entry_url)
     };
 
-    let timezone_init_script = account
-      .timezone
+    let browser_timezone = if account.provider_id.is_muse() {
+      Some(platform::DEFAULT_US_TIMEZONE.to_string())
+    } else {
+      account.timezone.clone()
+    };
+    let timezone_init_script = browser_timezone
       .as_deref()
       .map(platform::build_timezone_override_init_js);
     let resolved_mobile_proxy = {
@@ -18714,7 +18722,7 @@ impl SessionManager {
       entry_url: target_entry_url,
       allowed_hosts: spec.allowed_hosts,
       proxy_url: resolved_mobile_proxy,
-      timezone: account.timezone.clone(),
+      timezone: browser_timezone,
       timezone_init_script,
       switch_seq: expected_seq,
       view_instance_id,
