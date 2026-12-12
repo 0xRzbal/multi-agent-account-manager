@@ -1,5 +1,4 @@
 use base64::Engine as _;
-use futures_util::{SinkExt, StreamExt};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -289,64 +288,7 @@ fn needs_local_bridge(proxy: &url::Url) -> bool {
   match proxy.scheme() {
     "http" => !proxy.username().is_empty() || proxy.password().is_some(),
     "socks5" | "socks5h" => true,
-    "usrelay" => true,
     _ => false,
-  }
-}
-
-type RelayWs =
-  tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
-
-enum RemoteConn {
-  Tcp(TcpStream),
-  Relay(RelayWs),
-}
-
-async fn connect_us_relay(
-  upstream: &url::Url,
-  target_host: &str,
-  target_port: u16,
-) -> Result<RelayWs, String> {
-  let token = crate::platform::us_relay_client_token()
-    .ok_or_else(|| "US relay is not configured in this build".to_string())?;
-  let host = upstream.host_str().ok_or_else(|| "US relay host missing".to_string())?;
-  let port = upstream.port().unwrap_or(443);
-  let ws_url = format!("wss://{host}:{port}{}", upstream.path());
-  let (mut ws, _) = tokio::time::timeout(
-    Duration::from_secs(15),
-    tokio_tungstenite::connect_async(&ws_url),
-  )
-  .await
-  .map_err(|_| "US relay connection timed out".to_string())?
-  .map_err(|e| format!("US relay connection failed: {e}"))?;
-  let connect_frame = serde_json::json!({
-    "token": token,
-    "host": target_host,
-    "port": target_port,
-  })
-  .to_string();
-  ws.send(tokio_tungstenite::tungstenite::Message::Text(connect_frame.into()))
-    .await
-    .map_err(|e| format!("US relay connect frame failed: {e}"))?;
-  let reply = tokio::time::timeout(Duration::from_secs(20), ws.next())
-    .await
-    .map_err(|_| "US relay reply timed out".to_string())?
-    .ok_or_else(|| "US relay closed before replying".to_string())?
-    .map_err(|e| format!("US relay reply failed: {e}"))?;
-  let text = match reply {
-    tokio_tungstenite::tungstenite::Message::Text(t) => t.to_string(),
-    _ => return Err("US relay sent an unexpected reply".to_string()),
-  };
-  let parsed: serde_json::Value =
-    serde_json::from_str(&text).map_err(|_| "US relay reply was not JSON".to_string())?;
-  if parsed.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-    Ok(ws)
-  } else {
-    let err = parsed
-      .get("error")
-      .and_then(|v| v.as_str())
-      .unwrap_or("refused");
-    Err(format!("US relay refused: {err}"))
   }
 }
 
@@ -604,13 +546,9 @@ async fn connect_upstream_for_request(
   method: &str,
   target: &str,
   version: &str,
-) -> Result<(RemoteConn, bool, Vec<u8>), String> {
+) -> Result<(TcpStream, bool, Vec<u8>), String> {
   if method.eq_ignore_ascii_case("CONNECT") {
     let (target_host, target_port) = split_host_port(target, 443)?;
-    if upstream.scheme() == "usrelay" {
-      let ws = connect_us_relay(upstream, &target_host, target_port).await?;
-      return Ok((RemoteConn::Relay(ws), true, Vec::new()));
-    }
     let mut remote = connect_upstream_tcp(upstream).await?;
     if upstream.scheme() == "http" {
       let mut req = format!("CONNECT {target_host}:{target_port} HTTP/1.1\r\nHost: {target_host}:{target_port}\r\n");
@@ -636,10 +574,10 @@ async fn connect_upstream_for_request(
       if !(200..300).contains(&code) {
         return Err(format!("上游 HTTP 代理拒绝 CONNECT: {status_line}"));
       }
-      return Ok((RemoteConn::Tcp(remote), true, resp_buf[resp_end..].to_vec()));
+      return Ok((remote, true, resp_buf[resp_end..].to_vec()));
     } else {
       socks5_handshake_connect(&mut remote, upstream, &target_host, target_port).await?;
-      return Ok((RemoteConn::Tcp(remote), true, Vec::new()));
+      return Ok((remote, true, Vec::new()));
     }
   }
 
@@ -649,33 +587,6 @@ async fn connect_upstream_for_request(
     .ok_or_else(|| "明文请求缺少目标主机".to_string())?
     .to_string();
   let target_port = parsed_target.port_or_known_default().unwrap_or(80);
-  if upstream.scheme() == "usrelay" {
-    let mut ws = connect_us_relay(upstream, &target_host, target_port).await?;
-    let path_and_query = match parsed_target.query() {
-      Some(q) => format!("{}?{q}", parsed_target.path()),
-      None => parsed_target.path().to_string(),
-    };
-    let mut rebuilt = format!("{method} {path_and_query} {version}\r\n");
-    let mut lines = head_str.split("\r\n");
-    let _ = lines.next();
-    for line in lines {
-      if line.is_empty() {
-        break;
-      }
-      if line.to_ascii_lowercase().starts_with("proxy-connection:") {
-        continue;
-      }
-      rebuilt.push_str(line);
-      rebuilt.push_str("\r\n");
-    }
-    rebuilt.push_str("\r\n");
-    ws.send(tokio_tungstenite::tungstenite::Message::Binary(
-      rebuilt.into_bytes().into(),
-    ))
-    .await
-    .map_err(|e| format!("US relay request send failed: {e}"))?;
-    return Ok((RemoteConn::Relay(ws), false, Vec::new()));
-  }
   let mut remote = connect_upstream_tcp(upstream).await?;
   let mut lines = head_str.split("\r\n");
   let _ = lines.next();
@@ -718,12 +629,12 @@ async fn connect_upstream_for_request(
     remote.write_all(rebuilt.as_bytes()).await.map_err(|e| e.to_string())?;
   }
 
-  Ok((RemoteConn::Tcp(remote), false, Vec::new()))
+  Ok((remote, false, Vec::new()))
 }
 
 async fn finish_tunnel(
   mut client: TcpStream,
-  remote: RemoteConn,
+  mut remote: TcpStream,
   send_200: bool,
   extra_downstream: Vec<u8>,
   extra_upstream: &[u8],
@@ -734,72 +645,14 @@ async fn finish_tunnel(
       .await
       .map_err(|e| format!("响应本地 CONNECT 失败: {e}"))?;
   }
-  match remote {
-    RemoteConn::Tcp(mut remote) => {
-      if !extra_upstream.is_empty() {
-        remote.write_all(extra_upstream).await.map_err(|e| e.to_string())?;
-      }
-      if !extra_downstream.is_empty() {
-        client.write_all(&extra_downstream).await.map_err(|e| e.to_string())?;
-      }
-      let _ = tokio::io::copy_bidirectional(&mut client, &mut remote).await;
-      Ok(())
-    }
-    RemoteConn::Relay(ws) => {
-      if !extra_downstream.is_empty() {
-        client.write_all(&extra_downstream).await.map_err(|e| e.to_string())?;
-      }
-      let extra_upstream = extra_upstream.to_vec();
-      let (mut ws_sink, mut ws_stream) = ws.split();
-      let (mut client_read, mut client_write) = tokio::io::split(client);
-      let up = async move {
-        if !extra_upstream.is_empty() {
-          let _ = ws_sink
-            .send(tokio_tungstenite::tungstenite::Message::Binary(
-              extra_upstream.into(),
-            ))
-            .await;
-        }
-        let mut buf = vec![0u8; 65536];
-        loop {
-          match client_read.read(&mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-              if ws_sink
-                .send(tokio_tungstenite::tungstenite::Message::Binary(
-                  buf[..n].to_vec().into(),
-                ))
-                .await
-                .is_err()
-              {
-                break;
-              }
-            }
-          }
-        }
-        let _ = ws_sink.close().await;
-      };
-      let down = async move {
-        while let Some(msg) = ws_stream.next().await {
-          match msg {
-            Ok(tokio_tungstenite::tungstenite::Message::Binary(data)) => {
-              if client_write.write_all(&data).await.is_err() {
-                break;
-              }
-            }
-            Ok(tokio_tungstenite::tungstenite::Message::Close(_)) | Err(_) => break,
-            _ => {}
-          }
-        }
-        let _ = client_write.shutdown().await;
-      };
-      tokio::select! {
-        _ = up => {}
-        _ = down => {}
-      }
-      Ok(())
-    }
+  if !extra_upstream.is_empty() {
+    remote.write_all(extra_upstream).await.map_err(|e| e.to_string())?;
   }
+  if !extra_downstream.is_empty() {
+    client.write_all(&extra_downstream).await.map_err(|e| e.to_string())?;
+  }
+  let _ = tokio::io::copy_bidirectional(&mut client, &mut remote).await;
+  Ok(())
 }
 
 async fn handle_client(mut client: TcpStream, upstream: url::Url) -> Result<(), String> {
