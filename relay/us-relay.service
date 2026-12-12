@@ -1,0 +1,20 @@
+[Unit]
+Description=Multi-Muse US relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=usrelay
+WorkingDirectory=/opt/us-relay
+EnvironmentFile=/etc/us-relay.env
+ExecStart=/usr/bin/node /opt/us-relay/us-relay-server.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
