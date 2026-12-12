@@ -40,6 +40,8 @@ jobs:
       - run: npm run tauri -- android init --ci --skip-targets-install
       - run: node scripts/sync-android-resources.mjs
       - name: Build release APK
+        env:
+          US_RELAY_CLIENT_TOKEN: ${{ secrets.US_RELAY_CLIENT_TOKEN }}
         run: |
           ok=0
           for attempt in 1 2 3; do

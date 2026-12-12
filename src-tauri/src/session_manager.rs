@@ -5689,7 +5689,14 @@ impl SessionManager {
         return Ok(Some(chained));
       }
     }
-    platform::parse_account_proxy(&resolved_single)
+    let parsed = platform::parse_account_proxy(&resolved_single)?;
+    if parsed.is_none()
+      && account.provider_id.is_muse()
+      && platform::us_relay_client_token().is_some()
+    {
+      return platform::parse_account_proxy(platform::US_RELAY_PROXY_URL);
+    }
+    Ok(parsed)
   }
 
   fn expand_proxy_pool_entries(raw_lines: &[String]) -> Result<Vec<String>, String> {
@@ -6528,8 +6535,12 @@ impl SessionManager {
     let proxy_url = if clean_pool_id.is_some() {
       None
     } else {
-      platform::parse_account_proxy(raw_proxy_url.unwrap_or_default())?
-        .map(|url| platform::format_account_proxy(&url))
+      let parsed = platform::parse_account_proxy(raw_proxy_url.unwrap_or_default())?;
+      match parsed {
+        Some(url) => Some(platform::format_account_proxy(&url)),
+        None if provider_id.is_muse() => Some(platform::US_RELAY_PROXY_URL.to_string()),
+        None => None,
+      }
     };
     let effective_via_relay = clean_pool_id.is_none()
       && proxy_url.is_some()

@@ -76,6 +76,23 @@ pub fn open_external_browser(url: &str) -> Result<(), String> {
 pub const SUPPORTS_ACCOUNT_PROXY: bool = true;
 pub const DEFAULT_US_TIMEZONE: &str = "America/New_York";
 
+/// Built-in US relay (bal's Contabo VPS door + Simular Box Chicago exit).
+/// The client token is injected at build time from the CI secret
+/// `US_RELAY_CLIENT_TOKEN`; builds without it simply have no relay token and
+/// the relay fails closed with a clear error.
+pub const US_RELAY_PROXY_URL: &str = "usrelay://cpns.rzbal.xyz:443/usrelay/client";
+
+pub fn us_relay_client_token() -> Option<&'static str> {
+  match option_env!("US_RELAY_CLIENT_TOKEN") {
+    Some(token) if !token.trim().is_empty() => Some(token.trim()),
+    _ => None,
+  }
+}
+
+pub fn is_us_relay_proxy(proxy: &url::Url) -> bool {
+  proxy.scheme() == "usrelay"
+}
+
 pub fn parse_account_timezone(raw: &str) -> Result<Option<String>, String> {
   let trimmed = raw.trim();
   if trimmed.is_empty() {
@@ -466,6 +483,20 @@ pub fn parse_account_proxy(raw: &str) -> Result<Option<url::Url>, String> {
   if raw.bytes().any(|byte| byte.is_ascii_whitespace()) {
     return Err(invalid());
   }
+  if raw.get(..10).is_some_and(|prefix| prefix.eq_ignore_ascii_case("usrelay://")) {
+    let parsed = url::Url::parse(raw).map_err(|_| invalid())?;
+    if parsed.scheme() != "usrelay"
+      || parsed.host().is_none()
+      || parsed.path() != "/usrelay/client"
+      || parsed.query().is_some()
+      || parsed.fragment().is_some()
+      || !parsed.username().is_empty()
+      || parsed.password().is_some()
+    {
+      return Err(invalid());
+    }
+    return Ok(Some(parsed));
+  }
   let scheme_len = if raw.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://")) {
     7
   } else if raw.get(..9).is_some_and(|prefix| prefix.eq_ignore_ascii_case("socks5://")) {
@@ -576,6 +607,11 @@ fn unescape_template_braces(s: &str) -> String {
 
 #[allow(dead_code)]
 pub fn format_account_proxy(proxy: &url::Url) -> String {
+  if proxy.scheme() == "usrelay" {
+    let host = proxy.host_str().expect("validated proxy host");
+    let port = proxy.port().unwrap_or(443);
+    return format!("usrelay://{host}:{port}/usrelay/client");
+  }
   let scheme = match proxy.scheme() {
     "socks5" | "socks5h" => "socks5",
     _ => "http",
