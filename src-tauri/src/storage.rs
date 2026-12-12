@@ -1973,13 +1973,27 @@ fn migrate_hark_keys_to_today(store: &mut AccountsStoreFile) -> bool {
   changed
 }
 
-fn default_muse_accounts_to_us_timezone(store: &mut AccountsStoreFile) -> bool {
+fn default_muse_accounts_to_fr_relay(store: &mut AccountsStoreFile) -> bool {
   let mut changed = false;
   for acc in store.accounts.iter_mut() {
     if acc.provider_id.is_muse()
-      && acc.timezone.as_deref() != Some(crate::platform::DEFAULT_US_TIMEZONE)
+      && acc.proxy_pool_id.is_none()
+      && acc.proxy_url.as_deref().is_none_or(|p| p.trim().is_empty())
     {
-      acc.timezone = Some(crate::platform::DEFAULT_US_TIMEZONE.to_string());
+      acc.proxy_url = Some(crate::platform::FR_RELAY_PROXY_URL.to_string());
+      changed = true;
+    }
+  }
+  changed
+}
+
+fn default_muse_accounts_to_fr_timezone(store: &mut AccountsStoreFile) -> bool {
+  let mut changed = false;
+  for acc in store.accounts.iter_mut() {
+    if acc.provider_id.is_muse()
+      && acc.timezone.as_deref() != Some(crate::platform::DEFAULT_FR_TIMEZONE)
+    {
+      acc.timezone = Some(crate::platform::DEFAULT_FR_TIMEZONE.to_string());
       changed = true;
     }
   }
@@ -2133,7 +2147,8 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
   let provider_migrated = migrate_hark_keys_to_today(&mut store);
   let reaped = reap_stale_reply_statuses(&mut store);
   let purged_non_muse = purge_non_muse(&mut store);
-  let us_timezone_defaulted = default_muse_accounts_to_us_timezone(&mut store);
+  let fr_timezone_defaulted = default_muse_accounts_to_fr_timezone(&mut store);
+  let fr_relay_defaulted = default_muse_accounts_to_fr_relay(&mut store);
 
   let conflicts = detect_conflicts(&store.accounts);
   if !conflicts.is_empty() {
@@ -2145,7 +2160,7 @@ pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
     };
   }
 
-  if migrated || provider_migrated || reaped || purged_non_muse || us_timezone_defaulted {
+  if migrated || provider_migrated || reaped || purged_non_muse || fr_timezone_defaulted || fr_relay_defaulted {
     if let Err(err) = save_store_atomic(path, &store) {
       return LoadedAccountsStore {
         store,

@@ -74,7 +74,7 @@ type AccountDraft = {
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
   { label: "Follow system", value: "" },
-  { label: "New York (US standby)", value: "America/New_York" },
+  { label: "Paris (FR standby)", value: "Europe/Paris" },
   { label: "Los Angeles", value: "America/Los_Angeles" },
   { label: "London", value: "Europe/London" },
   { label: "Tokyo", value: "Asia/Tokyo" },
@@ -2594,7 +2594,9 @@ function renderDesktopContactsTab(
                                 ? t("Pool: {0} · {1}", poolSummary.poolName, poolSummary.pinnedNodeName)
                                 : t("Pool: {0}", poolSummary.poolName)
                               : acc.proxyUrl
-                                ? t("Dedicated proxy")
+                                ? acc.proxyUrl.startsWith("usrelay://")
+                                  ? t("FR relay")
+                                  : t("Dedicated proxy")
                                 : "";
                             const statusSub =
                               presence.state === "offline"
@@ -3148,7 +3150,9 @@ function renderDesktopStageArea(
         ? t("Proxy pool: {0} · {1}", poolSummary.poolName, poolSummary.pinnedNodeName)
         : t("Proxy pool: {0}", poolSummary.poolName)
       : activeAcc.proxyUrl
-        ? t("Dedicated proxy")
+        ? activeAcc.proxyUrl.startsWith("usrelay://")
+          ? t("FR relay")
+          : t("Dedicated proxy")
         : "";
     const supportsLightweight =
       activeAcc.providerId === "muse" &&
@@ -4753,9 +4757,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   </div>
                 `
                 : `
-                  <label class="modal-desc" for="modal-proxy-input">${tHtml("Dedicated proxy (HTTP / SOCKS5, blank for the system network)")}</label>
+                  <label class="modal-desc" for="modal-proxy-input">${tHtml("Dedicated proxy (blank = built-in FR relay; HTTP / SOCKS5 also accepted)")}</label>
                   <div class="proxy-input-row">
-                    <input id="modal-proxy-input" class="modal-input" maxlength="512" placeholder="${tHtml("http://127.0.0.1:7890 or socks5://user:pass@ip:port")}" value="${escapeHtml(modal.proxyDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+                    <input id="modal-proxy-input" class="modal-input" maxlength="512" placeholder="${tHtml("usrelay://relay-pending.invalid:443/usrelay/client")}" value="${escapeHtml(modal.proxyDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
                     <button id="proxy-test-btn" class="btn mini-test-btn" type="button" ${saving || proxyTesting ? "disabled" : ""}>${proxyTesting ? t("Checking...") : t("Test and check IP")}</button>
                   </div>
                   ${
@@ -9077,7 +9081,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       proxyViaRelayDraft: false,
       proxyPoolIdDraft: "",
       proxyPoolNodeIdDraft: "",
-      timezoneDraft: "America/New_York",
+      timezoneDraft: "Europe/Paris",
       cookieDraft: "",
     });
   };
@@ -11952,7 +11956,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   const openAddModal = async () => {
-    await setModal({ kind: "add", providerId: provider.id, draft: "", proxyDraft: "", proxyViaRelayDraft: false, proxyPoolIdDraft: "", proxyPoolNodeIdDraft: "", timezoneDraft: "America/New_York", cookieDraft: "" });
+    await setModal({ kind: "add", providerId: provider.id, draft: "", proxyDraft: "", proxyViaRelayDraft: false, proxyPoolIdDraft: "", proxyPoolNodeIdDraft: "", timezoneDraft: "Europe/Paris", cookieDraft: "" });
   };
   document.querySelector("#add-account-btn")?.addEventListener("click", openAddModal);
   document.querySelector("#stage-add-btn")?.addEventListener("click", openAddModal);

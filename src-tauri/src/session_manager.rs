@@ -5689,7 +5689,14 @@ impl SessionManager {
         return Ok(Some(chained));
       }
     }
-    platform::parse_account_proxy(&resolved_single)
+    let parsed = platform::parse_account_proxy(&resolved_single)?;
+    if parsed.is_none()
+      && account.provider_id.is_muse()
+      && platform::fr_relay_client_token().is_some()
+    {
+      return platform::parse_account_proxy(platform::FR_RELAY_PROXY_URL);
+    }
+    Ok(parsed)
   }
 
   fn expand_proxy_pool_entries(raw_lines: &[String]) -> Result<Vec<String>, String> {
@@ -6528,8 +6535,12 @@ impl SessionManager {
     let proxy_url = if clean_pool_id.is_some() {
       None
     } else {
-      platform::parse_account_proxy(raw_proxy_url.unwrap_or_default())?
-        .map(|url| platform::format_account_proxy(&url))
+      let parsed = platform::parse_account_proxy(raw_proxy_url.unwrap_or_default())?;
+      match parsed {
+        Some(url) => Some(platform::format_account_proxy(&url)),
+        None if provider_id.is_muse() => Some(platform::FR_RELAY_PROXY_URL.to_string()),
+        None => None,
+      }
     };
     let effective_via_relay = clean_pool_id.is_none()
       && proxy_url.is_some()
@@ -6537,7 +6548,7 @@ impl SessionManager {
     let timezone = platform::parse_account_timezone(raw_timezone.unwrap_or_default())?.or_else(|| {
       provider_id
         .is_muse()
-        .then(|| platform::DEFAULT_US_TIMEZONE.to_string())
+        .then(|| platform::DEFAULT_FR_TIMEZONE.to_string())
     });
     let mut proxy_raw = proxy_url.clone().unwrap_or_default();
 
@@ -18698,7 +18709,7 @@ impl SessionManager {
     };
 
     let browser_timezone = if account.provider_id.is_muse() {
-      Some(platform::DEFAULT_US_TIMEZONE.to_string())
+      Some(platform::DEFAULT_FR_TIMEZONE.to_string())
     } else {
       account.timezone.clone()
     };

@@ -91,7 +91,7 @@ class AccountWebActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: Context) {
         val locale = Locale.US
         Locale.setDefault(locale)
-        TimeZone.setDefault(TimeZone.getTimeZone(US_TIMEZONE_ID))
+        TimeZone.setDefault(TimeZone.getTimeZone(FR_TIMEZONE_ID))
         val config = Configuration(newBase.resources.configuration)
         config.setLocale(locale)
         config.setLocales(LocaleList(locale))
@@ -213,8 +213,8 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val US_TIMEZONE_ID = "America/New_York"
-        private const val US_ACCEPT_LANGUAGE = "en-US,en;q=0.9"
+        private const val FR_TIMEZONE_ID = "Europe/Paris"
+        private const val FR_ACCEPT_LANGUAGE = "en-US,en;q=0.9,fr;q=0.8"
 
         private const val QUOTA_HOOK_INIT_SCRIPT = """
             (() => {
@@ -2563,7 +2563,7 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     private fun loadUsUrl(view: WebView, url: String) {
-        view.loadUrl(url, mapOf("Accept-Language" to US_ACCEPT_LANGUAGE))
+        view.loadUrl(url, mapOf("Accept-Language" to FR_ACCEPT_LANGUAGE))
     }
 
     @SuppressLint("SetJavaScriptEnabled")
