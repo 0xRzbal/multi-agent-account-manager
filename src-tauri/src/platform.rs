@@ -81,7 +81,7 @@ pub const DEFAULT_FR_TIMEZONE: &str = "Europe/Paris";
 /// region). The client token is injected at build time from the CI secret
 /// `FR_RELAY_CLIENT_TOKEN`; builds without it simply have no relay token and
 /// the relay fails closed with a clear error.
-pub const FR_RELAY_PROXY_URL: &str = "usrelay://relay-pending.invalid:443/usrelay/client";
+pub const FR_RELAY_PROXY_URL: &str = "usrelay://relay.rzbal.xyz:443/usrelay/client";
 
 pub fn fr_relay_client_token() -> Option<&'static str> {
   match option_env!("FR_RELAY_CLIENT_TOKEN") {

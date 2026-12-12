@@ -4759,7 +4759,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 : `
                   <label class="modal-desc" for="modal-proxy-input">${tHtml("Dedicated proxy (blank = built-in FR relay; HTTP / SOCKS5 also accepted)")}</label>
                   <div class="proxy-input-row">
-                    <input id="modal-proxy-input" class="modal-input" maxlength="512" placeholder="${tHtml("usrelay://relay-pending.invalid:443/usrelay/client")}" value="${escapeHtml(modal.proxyDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+                    <input id="modal-proxy-input" class="modal-input" maxlength="512" placeholder="${tHtml("usrelay://relay.rzbal.xyz:443/usrelay/client")}" value="${escapeHtml(modal.proxyDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
                     <button id="proxy-test-btn" class="btn mini-test-btn" type="button" ${saving || proxyTesting ? "disabled" : ""}>${proxyTesting ? t("Checking...") : t("Test and check IP")}</button>
                   </div>
                   ${
