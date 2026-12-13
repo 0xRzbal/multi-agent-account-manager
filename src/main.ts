@@ -6170,10 +6170,6 @@ function renderMobileTabHeader(state: ManagerSnapshot, kind: "muse" | "groups"):
           <button class="mobile-tab-action" data-mobile-tab="me" type="button" title="${tHtml("Settings")}" aria-label="${tHtml("Settings")}">${ICON_SETTINGS}</button>
         </div>
       </div>
-      <div class="mobile-tab-search">
-        <input id="mobile-messages-search" type="search" value="${escapeHtml(mobileMessagesQuery)}" placeholder="${isMuse ? tHtml("Cari akun Muse…") : tHtml("Cari grup…")}" autocomplete="off" />
-        ${mobileMessagesQuery ? `<button id="mobile-messages-search-clear" class="mobile-tab-search-clear" type="button" aria-label="${tHtml("Clear search")}">×</button>` : ""}
-      </div>
     </header>
   `;
 }
@@ -9256,17 +9252,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         await openSyncModal();
       }
     });
-  });
-
-  const mobileMsgSearchInput = document.querySelector<HTMLInputElement>("#mobile-messages-search");
-  mobileMsgSearchInput?.addEventListener("input", () => {
-    mobileMessagesQuery = mobileMsgSearchInput.value;
-    rerenderPreservingScroll();
-  });
-
-  document.querySelector("#mobile-messages-search-clear")?.addEventListener("click", () => {
-    mobileMessagesQuery = "";
-    rerenderPreservingScroll();
   });
 
   const mobileSearchInput = document.querySelector<HTMLInputElement>("#mobile-contact-search");
