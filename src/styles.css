@@ -239,7 +239,9 @@ body,
   width: 100%;
   height: 100%;
   background: var(--list-bg);
-  padding-top: max(env(safe-area-inset-top, 0px), 32px);
+  /* Top inset is owned by each header (tab/subpage) so content pins to the
+     very top under the status bar without a doubled gap. */
+  padding-top: 0;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -1589,7 +1591,7 @@ body,
 .mobile-shell .group-chat-header {
   flex-direction: column;
   align-items: stretch;
-  padding: 8px 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 2px) 12px 8px;
   gap: 6px;
 }
 
