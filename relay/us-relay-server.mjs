@@ -18,7 +18,7 @@ if (!CLIENT_TOKEN) { console.error('CLIENT_TOKEN required'); process.exit(1); }
 
 // Target allowlist: only hosts the app legitimately needs.
 const ALLOWED_SUFFIXES = [
-  'muse.ai', 'meta.ai', 'museai.com', 'metaaivm.com', 'cloudfront.net', 'facebook.net',
+  'muse.ai', 'meta.ai', 'museai.com', 'metaaivm.com', 'cloudfront.net', 'facebook.net', 'fbthirdpartypixel.com',
   'anthropic.com', 'claudeusercontent.com',
   'facebook.com', 'fbcdn.net', 'instagram.com', 'cdninstagram.com',
   'meta.com', 'metacdn.net',
