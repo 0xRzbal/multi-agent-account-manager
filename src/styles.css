@@ -11017,3 +11017,11 @@ body { background: var(--stage-bg); }
 .wx-mobile .mobile-tab-sub { font-size: 11px; line-height: 1.25; }
 .wx-mobile .mobile-tab-action { width: 34px; height: 34px; border-radius: 11px; }
 .wx-mobile .mobile-subpage-header { padding-bottom: 4px; min-height: 44px; }
+
+/* Header menyatu dengan status bar: satu permukaan tanpa garis/pita pembeda */
+.wx-mobile .mobile-tab-header,
+.wx-mobile .mobile-subpage-header {
+  background: transparent;
+  border-bottom: none;
+  box-shadow: none;
+}
