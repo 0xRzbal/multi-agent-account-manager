@@ -10992,3 +10992,18 @@ body { background: var(--stage-bg); }
 .wx-mobile .wx-mob-chat-row,
 .wx-mobile .mobile-nav-item,
 .wx-mobile .mobile-tab-action { -webkit-tap-highlight-color: transparent; }
+
+/* 0.8.8 (prepared): compact tab header + quota text never truncates */
+.wx-mobile .mobile-tab-header { padding: calc(env(safe-area-inset-top, 0px) + 8px) 16px 8px; }
+.wx-mobile .mobile-tab-title { font-size: 22px; }
+.wx-mobile .mobile-tab-sub { margin-top: 0; font-size: 12px; }
+.wx-mobile .mobile-tab-action { width: 36px; height: 36px; border-radius: 12px; }
+.wx-mobile .mobile-tab-search { margin-top: 8px; }
+.wx-mobile .mobile-tab-search input { min-height: 36px; border-radius: 12px; }
+.wx-mobile .wx-quota-strip { flex-wrap: wrap; row-gap: 2px; }
+.wx-mobile .wx-quota-text-wide { white-space: normal; overflow: visible; text-overflow: clip; }
+.wx-mobile .wx-quota-reset { font-size: 11px; }
+
+/* Header mentok ke paling atas: hanya safe-area, tanpa ruang kosong ekstra */
+.wx-mobile .mobile-tab-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px); }
+.wx-mobile .mobile-subpage-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px); }
