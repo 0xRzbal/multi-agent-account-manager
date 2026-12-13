@@ -97,6 +97,7 @@ const APP_COMMANDS: &[&str] = &[
   "window_control",
   "open_external_url",
   "export_sync_bundle",
+  "export_muse_cookie_backup",
   "import_sync_bundle",
   "start_lan_sync_share",
   "start_relay_sync_share",
