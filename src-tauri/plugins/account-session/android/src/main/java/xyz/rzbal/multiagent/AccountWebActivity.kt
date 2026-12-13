@@ -676,16 +676,26 @@ class AccountWebActivity : AppCompatActivity() {
                         }
                       });
                       // Strategy B: the dots are an icon-only button repeated once per message.
+                      const inComposerBar = (el) => {
+                        let cur = el;
+                        for (let i = 0; i < 8 && cur; i++) {
+                          if (cur.querySelector && cur.querySelector('textarea, [contenteditable="true"], [role="textbox"]')) return true;
+                          cur = cur.parentElement;
+                        }
+                        return false;
+                      };
                       all.forEach((el) => {
                         const tag = el.tagName;
                         if (tag !== 'BUTTON' && tag !== 'A' && el.getAttribute('role') !== 'button') return;
                         if ((el.textContent || '').trim() !== '') return;
                         if (!el.querySelector('svg')) return;
+                        if (inComposerBar(el)) return;
                         const r = el.getBoundingClientRect();
                         if (r.height < 10 || r.height > 44 || r.width < 10 || r.width > 64) return;
                         const svgEl = el.querySelector('svg'); const svgSig = svgEl ? (svgEl.innerHTML || '').length + ':' + (svgEl.innerHTML || '').slice(0, 48) : ''; const sig = tag + '|' + (el.getAttribute('class') || '') + '|' + Math.round(r.height) + 'x' + Math.round(r.width) + '|' + svgSig;
                         if (!dotGroups.has(sig)) dotGroups.set(sig, []);
-                        const grp = dotGroups.get(sig);
+                        let grp = dotGroups.get(sig).filter((e2) => e2.isConnected);
+                        dotGroups.set(sig, grp);
                         if (!grp.includes(el)) grp.push(el);
                         if (grp.length >= 2) grp.forEach((e2) => { e2.style.display = 'none'; });
                       });
