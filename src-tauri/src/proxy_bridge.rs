@@ -311,7 +311,11 @@ async fn connect_fr_relay(
     .ok_or_else(|| "FR relay is not configured in this build".to_string())?;
   let host = upstream.host_str().ok_or_else(|| "FR relay host missing".to_string())?;
   let port = upstream.port().unwrap_or(443);
-  let ws_url = format!("wss://{host}:{port}{}", upstream.path());
+  // /usrelay/client-us selects the US agent exit (Simular Box, Chicago);
+  // the WS endpoint itself stays /usrelay/client and the exit is chosen
+  // in the greet frame.
+  let via_agent = upstream.path() == "/usrelay/client-us";
+  let ws_url = format!("wss://{host}:{port}/usrelay/client");
   let (mut ws, _) = tokio::time::timeout(
     Duration::from_secs(15),
     tokio_tungstenite::connect_async(&ws_url),
@@ -319,11 +323,20 @@ async fn connect_fr_relay(
   .await
   .map_err(|_| "FR relay connection timed out".to_string())?
   .map_err(|e| format!("FR relay connection failed: {e}"))?;
-  let connect_frame = serde_json::json!({
-    "token": token,
-    "host": target_host,
-    "port": target_port,
-  })
+  let connect_frame = if via_agent {
+    serde_json::json!({
+      "token": token,
+      "host": target_host,
+      "port": target_port,
+      "via": "agent",
+    })
+  } else {
+    serde_json::json!({
+      "token": token,
+      "host": target_host,
+      "port": target_port,
+    })
+  }
   .to_string();
   ws.send(tokio_tungstenite::tungstenite::Message::Text(connect_frame.into()))
     .await

@@ -2608,8 +2608,10 @@ function renderDesktopContactsTab(
                                 ? t("Pool: {0} · {1}", poolSummary.poolName, poolSummary.pinnedNodeName)
                                 : t("Pool: {0}", poolSummary.poolName)
                               : acc.proxyUrl
-                                ? acc.proxyUrl.startsWith("usrelay://")
-                                  ? t("FR relay")
+                                ? acc.proxyUrl.includes("/usrelay/client-us")
+                                  ? t("US relay")
+                                  : acc.proxyUrl.startsWith("usrelay://")
+                                    ? t("FR relay")
                                   : t("Dedicated proxy")
                                 : "";
                             const statusSub =
@@ -3164,8 +3166,10 @@ function renderDesktopStageArea(
         ? t("Proxy pool: {0} · {1}", poolSummary.poolName, poolSummary.pinnedNodeName)
         : t("Proxy pool: {0}", poolSummary.poolName)
       : activeAcc.proxyUrl
-        ? activeAcc.proxyUrl.startsWith("usrelay://")
-          ? t("FR relay")
+        ? activeAcc.proxyUrl.includes("/usrelay/client-us")
+          ? t("US relay")
+          : activeAcc.proxyUrl.startsWith("usrelay://")
+            ? t("FR relay")
           : t("Dedicated proxy")
         : "";
     const supportsLightweight =

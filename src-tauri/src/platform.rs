@@ -94,6 +94,14 @@ pub fn is_fr_relay_proxy(proxy: &url::Url) -> bool {
   proxy.scheme() == "usrelay"
 }
 
+/// The US agent exit (Simular Box, Chicago) is selected by path; the FR
+/// direct exit is the plain /usrelay/client path.
+pub fn is_us_relay_proxy(proxy: &url::Url) -> bool {
+  proxy.scheme() == "usrelay" && proxy.path() == "/usrelay/client-us"
+}
+
+pub const US_RELAY_PROXY_URL: &str = "usrelay://relay.rzbal.xyz:443/usrelay/client-us";
+
 pub fn parse_account_timezone(raw: &str) -> Result<Option<String>, String> {
   let trimmed = raw.trim();
   if trimmed.is_empty() {
@@ -489,7 +497,7 @@ pub fn parse_account_proxy(raw: &str) -> Result<Option<url::Url>, String> {
     let parsed = url::Url::parse(raw).map_err(|_| invalid())?;
     if parsed.scheme() != "usrelay"
       || parsed.host().is_none()
-      || parsed.path() != "/usrelay/client"
+      || !matches!(parsed.path(), "/usrelay/client" | "/usrelay/client-us")
       || parsed.query().is_some()
       || parsed.fragment().is_some()
       || !parsed.username().is_empty()
@@ -612,7 +620,12 @@ pub fn format_account_proxy(proxy: &url::Url) -> String {
   if proxy.scheme() == "usrelay" {
     let host = proxy.host_str().expect("validated proxy host");
     let port = proxy.port().unwrap_or(443);
-    return format!("usrelay://{host}:{port}/usrelay/client");
+    let path = if proxy.path() == "/usrelay/client-us" {
+      "/usrelay/client-us"
+    } else {
+      "/usrelay/client"
+    };
+    return format!("usrelay://{host}:{port}{path}");
   }
   let scheme = match proxy.scheme() {
     "socks5" | "socks5h" => "socks5",

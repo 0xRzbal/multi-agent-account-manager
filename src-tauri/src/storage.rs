@@ -1990,10 +1990,23 @@ fn default_muse_accounts_to_fr_relay(store: &mut AccountsStoreFile) -> bool {
 fn default_muse_accounts_to_fr_timezone(store: &mut AccountsStoreFile) -> bool {
   let mut changed = false;
   for acc in store.accounts.iter_mut() {
-    if acc.provider_id.is_muse()
-      && acc.timezone.as_deref() != Some(crate::platform::DEFAULT_FR_TIMEZONE)
-    {
-      acc.timezone = Some(crate::platform::DEFAULT_FR_TIMEZONE.to_string());
+    if !acc.provider_id.is_muse() {
+      continue;
+    }
+    // Keep the standby timezone consistent with the account's exit:
+    // US agent exit -> America/New_York, everything else -> Paris.
+    let on_us_exit = acc
+      .proxy_url
+      .as_deref()
+      .and_then(|p| crate::platform::parse_account_proxy(p).ok().flatten())
+      .is_some_and(|u| crate::platform::is_us_relay_proxy(&u));
+    let want = if on_us_exit {
+      "America/New_York"
+    } else {
+      crate::platform::DEFAULT_FR_TIMEZONE
+    };
+    if acc.timezone.as_deref() != Some(want) {
+      acc.timezone = Some(want.to_string());
       changed = true;
     }
   }
