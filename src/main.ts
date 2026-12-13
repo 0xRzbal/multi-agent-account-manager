@@ -1086,8 +1086,8 @@ let optimisticSwitching: AccountKey | null = null;
 let busy = false;
 let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
-type MobileTab = "messages" | "contacts" | "me";
-let mobileTab: MobileTab = "messages";
+type MobileTab = "muse" | "groups" | "contacts" | "me";
+let mobileTab: MobileTab = "muse";
 let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
 let mobileMessagesQuery = "";
@@ -1748,6 +1748,7 @@ type SidebarQuotaTone = "normal" | "extra" | "low" | "limited";
 interface SidebarQuotaSummary {
   tone: SidebarQuotaTone;
   barPct: number | null;
+  extraBarPct?: number | null;
   wideText: string;
   narrowText: string;
   resetText: string;
@@ -1851,18 +1852,27 @@ function buildSidebarQuotaSummary(
 
     if (typeof d.planUsedPercent === "number") {
       const usedPct = Math.max(0, Math.min(100, d.planUsedPercent));
-      const hasUsableExtra =
-        Boolean(d.extraLabel || d.extraValue || d.extraUsedPercent !== null) &&
-        !quotaState.extraDepleted;
+      const hasExtra = Boolean(d.extraLabel || d.extraValue || d.extraUsedPercent !== null);
+      const extraText = hasExtra ? formatShortExtraText(d, quotaState.extraDepleted) : null;
       const baseText = t("Used {0}%", usedPct);
-      const wideText = hasUsableExtra ? `${baseText} · ${t("+Extra")}` : baseText;
+      const wideText = extraText ? `${baseText} · ${extraText}` : baseText;
+      const extraPct =
+        typeof d.extraUsedPercent === "number"
+          ? Math.max(0, Math.min(100, d.extraUsedPercent))
+          : null;
       return {
         tone,
         barPct: usedPct,
+        extraBarPct: extraPct,
         wideText,
-        narrowText: `${usedPct}%`,
+        narrowText: extraPct !== null ? `${usedPct}% · +${extraPct}%` : `${usedPct}%`,
         resetText,
-        title: [acc.quotaText ? tBackend(acc.quotaText) : wideText, d.planSubtext ? tBackend(d.planSubtext) : ""].filter(Boolean).join(" · "),
+        title: [
+          acc.quotaText ? tBackend(acc.quotaText) : wideText,
+          d.planSubtext ? tBackend(d.planSubtext) : "",
+          d.extraValue ? tBackend(d.extraValue) : "",
+          d.extraSubtext ? tBackend(d.extraSubtext) : "",
+        ].filter(Boolean).join(" · "),
       };
     }
 
@@ -1903,7 +1913,11 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
   if (!summary) return "";
   const barHtml =
     summary.barPct !== null
-      ? `<span class="wx-quota-bar ${summary.tone}"><i style="width:${summary.barPct}%"></i></span>`
+      ? `<span class="wx-quota-bars"><span class="wx-quota-bar ${summary.tone}"><i style="width:${summary.barPct}%"></i></span>${
+          typeof summary.extraBarPct === "number"
+            ? `<span class="wx-quota-bar extra"><i style="width:${summary.extraBarPct}%"></i></span>`
+            : ""
+        }</span>`
       : "";
   const resetHtml = summary.resetText
     ? `<span class="wx-quota-reset">${escapeHtml(summary.resetText)}</span>`
@@ -6130,10 +6144,44 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
   `;
 }
 
-function renderMobileMessagesTab(state: ManagerSnapshot): string {
+function renderMobileTabHeader(state: ManagerSnapshot, kind: "muse" | "groups"): string {
+  const isMuse = kind === "muse";
+  const museCount = state.accounts.filter((a) => a.providerId === "muse").length;
+  const title = isMuse ? "Muse" : "Grup";
+  const sub = isMuse
+    ? t("{0} akun", museCount)
+    : t("{0} grup", state.groupChats.length);
+  const museProv = state.providers.find((p) => p.id === "muse" && p.enabled);
+  return `
+    <header class="mobile-tab-header">
+      <div class="mobile-tab-header-row">
+        <div class="mobile-tab-title-wrap">
+          <h1 class="mobile-tab-title">${escapeHtml(title)}</h1>
+          <div class="mobile-tab-sub">${escapeHtml(sub)}</div>
+        </div>
+        <div class="mobile-tab-actions">
+          ${
+            isMuse
+              ? museProv
+                ? `<button class="mobile-tab-action primary" data-quick-add-provider="${escapeHtml(museProv.id)}" type="button" title="${tHtml("Add Muse account")}" aria-label="${tHtml("Add Muse account")}">${ICON_PLUS}</button>`
+                : ""
+              : `<button class="mobile-tab-action primary" id="create-group-btn" type="button" title="${tHtml("Create group chat")}" aria-label="${tHtml("Create group chat")}">${ICON_PLUS}</button>`
+          }
+          <button class="mobile-tab-action" data-mobile-tab="me" type="button" title="${tHtml("Settings")}" aria-label="${tHtml("Settings")}">${ICON_SETTINGS}</button>
+        </div>
+      </div>
+      <div class="mobile-tab-search">
+        <input id="mobile-messages-search" type="search" value="${escapeHtml(mobileMessagesQuery)}" placeholder="${isMuse ? tHtml("Cari akun Muse…") : tHtml("Cari grup…")}" autocomplete="off" />
+        ${mobileMessagesQuery ? `<button id="mobile-messages-search-clear" class="mobile-tab-search-clear" type="button" aria-label="${tHtml("Clear search")}">×</button>` : ""}
+      </div>
+    </header>
+  `;
+}
+
+function renderMobileMessagesTab(state: ManagerSnapshot, kind: "muse" | "groups" = "muse"): string {
   const conflictsHtml = renderConflictsHtml(state);
   const q = mobileMessagesQuery.trim().toLowerCase();
-  const effectiveFilter = resolveEffectiveChatFilter(buildChatPlatformFilterPills(state));
+  const effectiveFilter: string = kind === "groups" ? "group" : "muse";
   const providerMap = new Map(state.providers.map((p) => [p.id, p]));
   const directChatMap = new Map(
     (state.cueDirectChats ?? []).map((c) => [`${c.providerId ?? "cue"}:${c.accountUuid}`, c])
@@ -6375,28 +6423,23 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   const bodyHtml =
     entries.length === 0 && mobSearchHits.length === 0
-      ? effectiveFilter !== "all"
-        ? (() => {
-            const filterProv = providerMap.get(effectiveFilter);
-            return `
+      ? kind === "muse"
+        ? `
         <div class="empty-list">
-          <div class="empty-icon-circle">${ICON_GROUP}</div>
-          <div>${tHtml("No conversations in this category")}</div>
-          <div>${q ? t("Choose All or try another search") : t("View all conversations below")}</div>
+          <div class="empty-icon-circle">${ICON_CHAT_BUBBLE}</div>
+          <div>${q ? tHtml("Tidak ada akun Muse yang cocok") : tHtml("Belum ada akun Muse")}</div>
+          <div>${q ? t("Try a different search") : tHtml("Ketuk + untuk menambah akun Muse")}</div>
           <div class="im-empty-actions">
-            ${filterProv && filterProv.enabled ? `<button class="btn primary" data-quick-add-provider="${escapeHtml(filterProv.id)}" type="button">${tHtml("Add {0} account", escapeHtml(localizeProviderShortName(filterProv)))}</button>` : ""}
-            <button class="btn ${filterProv && filterProv.enabled ? "" : "primary"}" data-chat-filter="all" type="button">${tHtml("View all conversations")}</button>
+            ${providerMap.get("muse")?.enabled ? `<button class="btn primary" data-quick-add-provider="muse" type="button">${tHtml("Add Muse account")}</button>` : ""}
           </div>
         </div>
-      `;
-          })()
+      `
         : `
         <div class="empty-list">
           <div class="empty-icon-circle">${ICON_GROUP}</div>
-          <div>${q ? t("No matching conversations or messages") : t("No conversations or accounts yet")}</div>
-          <div>${q ? t("Try a different search") : t("Tap + to add an AI account or start a group chat")}</div>
+          <div>${q ? tHtml("Tidak ada grup yang cocok") : tHtml("Belum ada grup")}</div>
+          <div>${q ? t("Try a different search") : tHtml("Ketuk + untuk membuat grup baru")}</div>
           <div class="im-empty-actions">
-            <button id="mobile-goto-contacts-btn" class="btn" type="button">${tHtml("Go to Contacts")}</button>
             <button id="create-group-btn" class="btn primary" type="button">${tHtml("+ New group chat")}</button>
           </div>
         </div>
@@ -6405,7 +6448,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     ${renderMobileQuickMenu(state)}
-    ${renderChatPlatformFilterBar(state, "mobile")}
+    ${renderMobileTabHeader(state, kind)}
     ${conflictsHtml}
     <div class="mobile-im-scroll">${bodyHtml}</div>
   `;
@@ -6587,6 +6630,10 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
 
   return `
     ${renderMobileQuickMenu(state)}
+    <header class="mobile-subpage-header">
+      <button class="mobile-subpage-back" data-mobile-tab="me" type="button" aria-label="${tHtml("Back")}">‹</button>
+      <span class="mobile-subpage-title">${tHtml("Contacts")}</span>
+    </header>
     ${conflictsHtml}
     <div class="mobile-im-scroll">
       <div class="qq-group-list">
@@ -6604,7 +6651,10 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
   const extCount = (state.externalAgents ?? []).length;
 
   return `
-
+    <header class="mobile-subpage-header">
+      <button class="mobile-subpage-back" data-mobile-tab="muse" type="button" aria-label="${tHtml("Back")}">‹</button>
+      <span class="mobile-subpage-title">${tHtml("Settings")}</span>
+    </header>
     <div class="mobile-im-scroll">
       <div class="me-scroll-content">
         <div class="me-profile-card">
@@ -8927,7 +8977,6 @@ function render(): void {
   const isMobile = isMobilePlatform(snapshot.platform);
   const isGroupsView = viewMode === "groups";
   const anyGroupNeedsAuth = snapshot.groupChats.some(groupHasNeedsAuth);
-  const unreadTotal = totalUnreadCount();
   const showMobileGroupStage =
     isMobile &&
     isGroupsView &&
@@ -8947,22 +8996,31 @@ function render(): void {
       `;
     } else {
       const mobileBodyHtml =
-        mobileTab === "messages"
-          ? renderMobileMessagesTab(snapshot)
-          : mobileTab === "me"
-            ? renderMobileMeTab(snapshot)
-            : renderMobileContactsTab(snapshot);
+        mobileTab === "muse"
+          ? renderMobileMessagesTab(snapshot, "muse")
+          : mobileTab === "groups"
+            ? renderMobileMessagesTab(snapshot, "groups")
+            : mobileTab === "me"
+              ? renderMobileMeTab(snapshot)
+              : renderMobileContactsTab(snapshot);
+      const museUnread = snapshot.accounts
+        .filter((a) => a.providerId === "muse")
+        .reduce((sum, a) => sum + getUnreadCount(unreadKeyForAccount(a.providerId, a.uuid)), 0);
+      const groupUnread = snapshot.groupChats.reduce(
+        (sum, g) => sum + getUnreadCount(unreadKeyForGroup(g.id)),
+        0
+      );
       root.innerHTML = `
         <div class="mobile-shell mobile-im-shell wx-mobile">
           <div class="mobile-im-body">${mobileBodyHtml}</div>
           <nav class="mobile-bottom-nav" aria-label="${tHtml("Main navigation")}">
-            <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" type="button">
-              <span class="mobile-nav-icon">${ICON_CHAT_BUBBLE}${unreadTotal > 0 ? renderUnreadBadgeHtml(unreadTotal, "wx-unread-badge mobile-nav-badge") : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span>
-              <span class="mobile-nav-label">${tHtml("Messages")}</span>
+            <button class="mobile-nav-item ${mobileTab === "muse" ? "active" : ""}" data-mobile-tab="muse" type="button">
+              <span class="mobile-nav-icon">${ICON_CHAT_BUBBLE}${museUnread > 0 ? renderUnreadBadgeHtml(museUnread, "wx-unread-badge mobile-nav-badge") : ""}</span>
+              <span class="mobile-nav-label">Muse</span>
             </button>
-            <button class="mobile-nav-item ${mobileTab === "me" ? "active" : ""}" data-mobile-tab="me" type="button">
-              <span class="mobile-nav-icon">${ICON_ME}</span>
-              <span class="mobile-nav-label">${tHtml("Me")}</span>
+            <button class="mobile-nav-item ${mobileTab === "groups" ? "active" : ""}" data-mobile-tab="groups" type="button">
+              <span class="mobile-nav-icon">${ICON_GROUP}${groupUnread > 0 ? renderUnreadBadgeHtml(groupUnread, "wx-unread-badge mobile-nav-badge") : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span>
+              <span class="mobile-nav-label">Grup</span>
             </button>
           </nav>
           ${renderDesktopNoticeToast(snapshot)}
@@ -12324,7 +12382,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         await setModal({ kind: "none" });
       }
       if (isMobilePlatform(state.platform)) {
-        mobileTab = "messages";
+        mobileTab = "muse";
         mobileGroupListOpen = true;
       }
       viewMode = "groups";
@@ -14653,7 +14711,7 @@ async function bootstrap(): Promise<void> {
       clearUnreadForTarget(unreadKeyForGroup(target.groupId));
       viewMode = "groups";
       if (snapshot && isMobilePlatform(snapshot.platform)) {
-        mobileTab = "messages";
+        mobileTab = "muse";
         mobileGroupListOpen = false;
       } else {
         desktopTab = "chats";

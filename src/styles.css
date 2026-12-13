@@ -10772,3 +10772,223 @@ body { background: var(--stage-bg); }
   padding: 7px 12px !important;
   border-radius: 26px !important;
 }
+
+/* ===== 0.8.7: two-title mobile UI (Muse / Grup), style-skill polish layer =====
+   Layout: 16px shared edges, group gap >= 2x inner gap, controls distinct from content.
+   UI: concentric radii (outer = inner + padding), shadow elevation over borders,
+   transparent border kept for forced-colors. Type: unitless line-heights,
+   tabular numbers on quota/time, 16px search input. Motion: gentle fade only. */
+
+.wx-mobile .mobile-tab-header {
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 10px;
+  background: var(--wx-mob-bar, var(--list-bg));
+}
+.wx-mobile .mobile-tab-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.wx-mobile .mobile-tab-title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wx-mob-text);
+}
+.wx-mobile .mobile-tab-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--wx-mob-sub);
+  font-variant-numeric: tabular-nums;
+}
+.wx-mobile .mobile-tab-actions {
+  display: flex;
+  gap: 12px;
+  padding-top: 2px;
+}
+.wx-mobile .mobile-tab-action {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--wx-mob-surface);
+  color: var(--wx-mob-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 14px rgba(0, 0, 0, 0.05);
+}
+.wx-mobile .mobile-tab-action.primary {
+  background: var(--wx-mob-accent);
+  color: #ffffff;
+}
+.wx-mobile .mobile-tab-action svg { width: 18px; height: 18px; }
+.wx-mobile .mobile-tab-action:active { transform: scale(0.96); }
+.wx-mobile .mobile-tab-search {
+  position: relative;
+  margin-top: 12px;
+}
+.wx-mobile .mobile-tab-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 36px 0 14px;
+  font-size: 16px;
+  line-height: 1.5;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--wx-mob-surface);
+  color: var(--wx-mob-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  outline: none;
+}
+.wx-mobile .mobile-tab-search input:focus-visible {
+  outline: 2px solid var(--wx-mob-accent);
+  outline-offset: 1px;
+}
+.wx-mobile .mobile-tab-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wx-mob-sub);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wx-mobile .mobile-subpage-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 8px;
+  background: var(--wx-mob-bar, var(--list-bg));
+}
+.wx-mobile .mobile-subpage-back {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--wx-mob-surface);
+  color: var(--wx-mob-text);
+  font-size: 22px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.wx-mobile .mobile-subpage-title {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--wx-mob-text);
+}
+
+/* Cards: concentric radius (card 22 = avatar 12 + 10 padding), shadow elevation */
+.wx-mobile .wx-mob-chat-list {
+  background: transparent;
+  border: none;
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wx-mobile .wx-mob-chat-row {
+  border-radius: 22px;
+  padding: 12px;
+  background: var(--wx-mob-surface);
+  border: 1px solid transparent;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 18px rgba(0, 0, 0, 0.05);
+}
+.wx-mobile .wx-mob-chat-row + .wx-mob-chat-row::after { content: none; }
+.wx-mobile .wx-mob-chat-row .wx-chat-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.wx-mobile .wx-mob-chat-row .wx-avatar-img {
+  border-radius: 12px;
+  outline: 1px solid rgba(0, 0, 0, 0.1);
+  outline-offset: -1px;
+}
+:root[data-theme="dark"] .wx-mobile .wx-mob-chat-row .wx-avatar-img {
+  outline-color: rgba(255, 255, 255, 0.1);
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-preview {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wx-mobile .wx-mob-chat-row .wx-chat-time,
+.wx-mobile .wx-quota-text,
+.wx-mobile .wx-quota-reset {
+  font-variant-numeric: tabular-nums;
+}
+.wx-mobile .wx-mob-chat-row:focus-visible,
+.wx-mobile .mobile-nav-item:focus-visible,
+.wx-mobile .mobile-tab-action:focus-visible,
+.wx-mobile .mobile-subpage-back:focus-visible {
+  outline: 2px solid var(--wx-mob-accent);
+  outline-offset: 2px;
+}
+
+/* Quota: dual bars (plan + extra), values always readable */
+.wx-mobile .wx-quota-bars {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 56px;
+}
+.wx-mobile .wx-quota-bars .wx-quota-bar { width: 56px; }
+.wx-mobile .wx-quota-bars .wx-quota-bar.extra { height: 3px; opacity: 0.85; }
+.wx-mobile .wx-quota-text { font-size: 12px; line-height: 1.4; }
+
+/* Bottom nav: two tabs, concentric pill (nav 26 = item 19 + 7 padding) */
+.wx-mobile .mobile-bottom-nav {
+  border-radius: 26px;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.1);
+}
+.wx-mobile .mobile-nav-item {
+  border-radius: 19px;
+  min-height: 48px;
+}
+.wx-mobile .mobile-nav-item.active {
+  background: var(--wx-mob-hover);
+}
+.wx-mobile .mobile-nav-label { font-size: 12px; font-weight: 600; }
+
+/* Gentle fade only; honor reduced motion; hover only where hover exists */
+.wx-mobile .wx-mob-chat-row,
+.wx-mobile .mobile-nav-item,
+.wx-mobile .mobile-tab-action {
+  transition: background-color 160ms ease, transform 120ms ease, opacity 160ms ease;
+}
+@media (hover: hover) {
+  .wx-mobile .wx-mob-chat-row:hover { background: var(--wx-mob-hover); }
+  .wx-mobile .mobile-tab-action:hover { filter: brightness(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wx-mobile .wx-mob-chat-row,
+  .wx-mobile .mobile-nav-item,
+  .wx-mobile .mobile-tab-action { transition: none; }
+  .wx-mobile .mobile-tab-action:active { transform: none; }
+}
+.wx-mobile .mobile-im-scroll { overscroll-behavior: contain; }
+.wx-mobile .wx-mob-chat-row,
+.wx-mobile .mobile-nav-item,
+.wx-mobile .mobile-tab-action { -webkit-tap-highlight-color: transparent; }
