@@ -1664,6 +1664,39 @@ struct MuseStreamState {
   saw_message_done: bool,
   last_activity_code: String,
   settle_deadline: Option<tokio::time::Instant>,
+  // Agent delegated async work (subagent/browser task) whose result arrives as a
+  // later message in the same thread. While true, the turn must keep listening
+  // instead of settling on the ack message.
+  async_pending: bool,
+  tool_seen: bool,
+}
+
+fn muse_ack_promises_followup(text: &str) -> bool {
+  let low = text.to_ascii_lowercase();
+  [
+    "begitu",
+    "sebentar",
+    "nanti gue",
+    "nanti gw",
+    "nanti saya",
+    "lagi gw",
+    "lagi gue",
+    "lagi saya",
+    "sedang",
+    "tunggu",
+    "proses dulu",
+    "on it",
+    "working on",
+    "will send",
+    "as soon as",
+    "let me check",
+    "lagi dicek",
+    "lagi dibuka",
+    "lagi gue buka",
+    "lagi gw buka",
+  ]
+  .iter()
+  .any(|kw| low.contains(kw))
 }
 
 async fn process_muse_event_line(
@@ -1728,8 +1761,12 @@ async fn process_muse_event_line(
           });
         }
       }
+      if code == "waiting_for_subagents" {
+        state.async_pending = true;
+      }
       if is_muse_idle_activity(&code)
         && state.saw_message_done
+        && !state.async_pending
         && (!state.reply_text.trim().is_empty() || !state.media.is_empty())
       {
         if let Some(approval) = conn.fetch_pending_approval(ignored_approval_ids).await {
@@ -1856,6 +1893,7 @@ async fn process_muse_event_line(
           state.last_emit_len = state.reply_text.len();
         }
       }
+      let first_done = !state.saw_message_done;
       state.saw_message_done = true;
       state.cur_msg_has_text = false;
       state.need_paragraph_sep = !state.reply_text.trim().is_empty();
@@ -1869,14 +1907,25 @@ async fn process_muse_event_line(
       }
 
       if !state.reply_text.trim().is_empty() || !state.media.is_empty() {
+        // waiting_for_subagents means a delegated browser/subagent task is still
+        // running; its result arrives as a later message. The ack text heuristic
+        // covers agents that delegate without a distinct activity signal.
         let still_working = muse_message_done_has_pending_work(payload)
+          || state.last_activity_code == "waiting_for_subagents"
           || (!state.last_activity_code.is_empty()
-            && !is_muse_idle_activity(&state.last_activity_code)
-            && state.last_activity_code != "waiting_for_subagents");
-        state.settle_deadline = Some(
-          tokio::time::Instant::now()
-            + Duration::from_secs(if still_working { 8 } else { 2 }),
-        );
+            && !is_muse_idle_activity(&state.last_activity_code))
+          || state.tool_seen
+          || (first_done && muse_ack_promises_followup(&state.reply_text));
+        state.tool_seen = false;
+        if still_working {
+          state.async_pending = true;
+          state.settle_deadline = None;
+        } else {
+          state.async_pending = false;
+          state.settle_deadline = Some(
+            tokio::time::Instant::now() + Duration::from_secs(if first_done { 2 } else { 8 }),
+          );
+        }
       }
       None
     }
@@ -1887,6 +1936,7 @@ async fn process_muse_event_line(
         || ev_low.contains("tool_use")
       {
         state.settle_deadline = None;
+        state.tool_seen = true;
       }
       let payload_hint = payload
         .get("approval_id")
@@ -1967,8 +2017,9 @@ async fn stream_muse_reply(
   ignored_approval_ids: HashSet<String>,
 ) -> ProtocolOutcome<ProtocolReply> {
   let started_at = tokio::time::Instant::now();
-  let hard_deadline = started_at + Duration::from_secs(240);
+  let mut hard_deadline = started_at + Duration::from_secs(240);
   let mut idle_deadline = started_at + Duration::from_secs(90);
+  let mut last_event_at = started_at;
   let mut last_probe_at = Instant::now();
   let mut state = MuseStreamState {
     reply_text: String::new(),
@@ -1981,6 +2032,8 @@ async fn stream_muse_reply(
     saw_message_done: false,
     last_activity_code: String::new(),
     settle_deadline: None,
+    async_pending: false,
+    tool_seen: false,
   };
 
   while let Some(line) = conn.queued_sub_lines.pop_front() {
@@ -2002,6 +2055,7 @@ async fn stream_muse_reply(
   while tokio::time::Instant::now() < idle_deadline && tokio::time::Instant::now() < hard_deadline {
     let now = tokio::time::Instant::now();
     if state.saw_message_done
+      && !state.async_pending
       && (!state.reply_text.trim().is_empty() || !state.media.is_empty())
       && state.last_text_at.elapsed() >= Duration::from_secs(15)
     {
@@ -2061,6 +2115,10 @@ async fn stream_muse_reply(
     let ev = match conn.read_next_event(read_timeout).await {
       Ok(ev) => ev,
       Err(MuseReadErr::Timeout) => {
+        if state.async_pending {
+          hard_deadline = started_at + Duration::from_secs(600);
+          idle_deadline = (last_event_at + Duration::from_secs(150)).min(hard_deadline);
+        }
         if let Some(sd) = state.settle_deadline {
           if tokio::time::Instant::now() >= sd {
             if let Some(approval) = conn.fetch_pending_approval(&ignored_approval_ids).await {
@@ -2096,7 +2154,15 @@ async fn stream_muse_reply(
       }
       Err(MuseReadErr::Fatal(_)) => break,
     };
-    idle_deadline = (tokio::time::Instant::now() + Duration::from_secs(75)).min(hard_deadline);
+    last_event_at = tokio::time::Instant::now();
+    if state.async_pending {
+      // Delegated work (browser/subagent) can take minutes; keep listening for
+      // the follow-up message instead of closing on the ack.
+      hard_deadline = started_at + Duration::from_secs(600);
+      idle_deadline = (last_event_at + Duration::from_secs(150)).min(hard_deadline);
+    } else {
+      idle_deadline = (last_event_at + Duration::from_secs(75)).min(hard_deadline);
+    }
 
     match ev {
       MuseStreamEvent::Response { body, .. } => conn.push_sub_bytes(&body),
@@ -2326,6 +2392,21 @@ mod tests {
     assert_eq!(resolve_noise_ws_url("vm-123.internal").as_str(), DEFAULT_MUSE_NOISE_WS);
     assert_eq!(resolve_noise_ws_url("10.0.0.5:8080").as_str(), DEFAULT_MUSE_NOISE_WS);
     assert_eq!(resolve_noise_ws_url("").as_str(), DEFAULT_MUSE_NOISE_WS);
+  }
+
+  #[test]
+  #[test]
+  fn ack_followup_heuristic_matches_delegation_acks() {
+    assert!(muse_ack_promises_followup(
+      "Siap bal, lagi gw buka whoer.net lagi, IP + lokasinya gw kirim ke sini begitu tampil."
+    ));
+    assert!(muse_ack_promises_followup(
+      "Siap, whoer.net lagi dibuka. IP + lokasinya gue kirim ke sini begitu hasilnya balik."
+    ));
+    assert!(!muse_ack_promises_followup("Halo bal."));
+    assert!(!muse_ack_promises_followup(
+      "IP: 104.29.194.47 Lokasi: Strasbourg, Grand Est, Prancis"
+    ));
   }
 
   #[test]
