@@ -9012,7 +9012,7 @@ function render(): void {
           <nav class="mobile-bottom-nav" aria-label="${tHtml("Main navigation")}">
             <button class="mobile-nav-item ${mobileTab === "muse" ? "active" : ""}" data-mobile-tab="muse" type="button">
               <span class="mobile-nav-icon">${ICON_CHAT_BUBBLE}${museUnread > 0 ? renderUnreadBadgeHtml(museUnread, "wx-unread-badge mobile-nav-badge") : ""}</span>
-              <span class="mobile-nav-label">Muse</span>
+              <span class="mobile-nav-label">Chat</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "groups" ? "active" : ""}" data-mobile-tab="groups" type="button">
               <span class="mobile-nav-icon">${ICON_GROUP}${groupUnread > 0 ? renderUnreadBadgeHtml(groupUnread, "wx-unread-badge mobile-nav-badge") : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span>
