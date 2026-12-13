@@ -132,7 +132,9 @@ class AccountWebActivity : AppCompatActivity() {
     private var probeAwaitingConfirm: Boolean = false
     private var wasGenerating: Boolean = false
     private var errorPageHits: Int = 0
-    private var errorDeepCleanDone: Boolean = false
+    // Error-page recovery stages: 0 = plain reloads only, 1 = deep storage
+    // clean done, 2 = injected scripts disabled for this account origin.
+    private var errorRecoveryStage: Int = 0
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val activeSessionGeneration = AtomicLong(1L)
     private val blobLock = Any()
@@ -225,6 +227,7 @@ class AccountWebActivity : AppCompatActivity() {
                 if (location.protocol !== 'https:') return;
                 if (window !== window.top) return;
                 if (window.__maamNetHooked) return;
+                try { if (localStorage.getItem('__maam_scripts_off') === '1') return; } catch (_) {}
                 window.__maamNetHooked = true;
                 const initHost = (location.hostname || '').toLowerCase();
                 const isPrimaryHost = initHost === 'muse.ai' || initHost.endsWith('.muse.ai') || initHost === 'app.hark.com' || initHost.endsWith('.hark.com') || initHost === 'cue.im' || initHost.endsWith('.cue.im') || initHost === 'manus.im' || initHost.endsWith('.manus.im') || initHost === 'doubao.com' || initHost.endsWith('.doubao.com') || initHost === 'today.ai' || initHost.endsWith('.today.ai');
@@ -1849,7 +1852,7 @@ class AccountWebActivity : AppCompatActivity() {
                     mainLoadFailed = false
                     committedAuthority = null
                     spec.timezoneInitScript?.takeIf { it.isNotBlank() }?.let { tzScript ->
-                        view.evaluateJavascript(tzScript, null)
+                        view.evaluateJavascript(gatedScript(tzScript), null)
                     }
                 }
 
@@ -2232,7 +2235,7 @@ class AccountWebActivity : AppCompatActivity() {
                     return
                 }
                 spec.timezoneInitScript?.takeIf { it.isNotBlank() }?.let { tzScript ->
-                    view.evaluateJavascript(tzScript, null)
+                    view.evaluateJavascript(gatedScript(tzScript), null)
                 }
             }
 
@@ -2451,24 +2454,38 @@ class AccountWebActivity : AppCompatActivity() {
                     val state = raw?.trim()?.trim('"') ?: "false"
                     if (state == "error") {
                         // Muse error page. The script already did a throttled
-                        // plain reload; if the error survives that, the page is
-                        // being served from poisoned cache/service-worker
-                        // storage (seen on a fresh account whose first login
-                        // failed). Escalate once: clear cache + origin storage
-                        // (cookies survive) and reload fresh from the server.
+                        // plain reload. Escalate in stages, each after the
+                        // error survives the previous stage:
+                        // 1) clear cache + origin storage (cookies survive) —
+                        //    fixes pages served from poisoned cache/SW storage.
+                        // 2) disable this app's injected scripts (standby
+                        //    profile, quota hook, dots hider) for the origin —
+                        //    a fresh account's bootstrap can choke on them
+                        //    while established accounts are unaffected.
                         errorPageHits += 1
-                        if (errorPageHits >= 2 && !errorDeepCleanDone) {
-                            errorDeepCleanDone = true
+                        if (errorPageHits >= 2) {
                             errorPageHits = 0
-                            mainWebView?.let { view ->
-                                view.clearCache(true)
-                                try {
-                                    val storage = WebStorage.getInstance()
-                                    storage.deleteOrigin("https://muse.ai")
-                                    storage.deleteOrigin("https://www.muse.ai")
-                                } catch (_: Exception) {
+                            when (errorRecoveryStage) {
+                                0 -> {
+                                    errorRecoveryStage = 1
+                                    mainWebView?.let { view ->
+                                        view.clearCache(true)
+                                        try {
+                                            val storage = WebStorage.getInstance()
+                                            storage.deleteOrigin("https://muse.ai")
+                                            storage.deleteOrigin("https://www.muse.ai")
+                                        } catch (_: Exception) {
+                                        }
+                                        view.evaluateJavascript(ERROR_DEEP_CLEAN_SCRIPT, null)
+                                    }
                                 }
-                                view.evaluateJavascript(ERROR_DEEP_CLEAN_SCRIPT, null)
+                                1 -> {
+                                    errorRecoveryStage = 2
+                                    mainWebView?.evaluateJavascript(
+                                        "(function(){try{localStorage.setItem('__maam_scripts_off','1');}catch(e){} location.reload();})()",
+                                        null,
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -2487,6 +2504,12 @@ class AccountWebActivity : AppCompatActivity() {
         uiHandler.postDelayed(task, 250L)
     }
 
+
+    // Wrap an injected script so it stands down when error recovery stage 2
+    // has disabled injections for this origin (flag survives reloads in
+    // localStorage; cookies and the login are untouched).
+    private fun gatedScript(script: String): String =
+        "(function(){try{if(localStorage.getItem('__maam_scripts_off')==='1')return;}catch(e){}\n$script\n})()"
 
     private fun notifyReplyFinished(spec: AndroidAccountSessionSpec) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -2690,7 +2713,7 @@ class AccountWebActivity : AppCompatActivity() {
                     runCatching {
                         WebViewCompat.addDocumentStartJavaScript(
                             wv,
-                            tzScript,
+                            gatedScript(tzScript),
                             setOf("*"),
                         )
                     }
