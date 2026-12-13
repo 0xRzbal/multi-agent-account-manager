@@ -175,3 +175,221 @@ function handleClient(ws) {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`us-relay listening on 127.0.0.1:${PORT}`);
 });
+
+// ---- Standard proxy doors (SOCKS5 + HTTP CONNECT) ----
+// For clients that speak ordinary proxies (e.g. the muse-switcher fork).
+// Username selects the exit: "fr" = direct France, "us" = agent (Chicago).
+// Password is PROXY_PASSWORD. Same allowlist and byte cap as the WSS door.
+const PROXY_PASSWORD = process.env.PROXY_PASSWORD || '';
+const SOCKS_PORT = Number(process.env.SOCKS_PORT || 18081);
+const HTTP_PROXY_PORT = Number(process.env.HTTP_PROXY_PORT || 18082);
+
+// Opens a target connection. cb(err, io) where io = {write, close};
+// io.onData / io.onClose are assigned by the caller.
+function openTarget(host, port, via, cb) {
+  if (via === 'us') {
+    const agent = takeAgent();
+    if (!agent) { console.log(`NOAGENT host=${host} port=${port} via=proxy`); cb(new Error('no agent')); return; }
+    console.log(`CONNECT host=${host} port=${port} via=agent (proxy)`);
+    let greeted = false;
+    const io = {
+      write(buf) { if (agent.readyState === agent.OPEN) agent.send(buf); },
+      close() { if (agent.readyState === agent.OPEN) agent.close(1000); },
+      onData: null, onClose: null,
+    };
+    agent.on('message', (adata) => {
+      if (!greeted) {
+        let amsg;
+        try { amsg = JSON.parse(adata.toString()); } catch { cb(new Error('agent greet')); return; }
+        if (!amsg.ok) { console.log(`DIALERR host=${host} port=${port} via=agent err=${amsg.error || ''}`); cb(new Error('agent dial')); return; }
+        greeted = true;
+        cb(null, io);
+        return;
+      }
+      if (io.onData) io.onData(adata);
+    });
+    agent.on('close', () => { if (io.onClose) io.onClose(); });
+    agent.on('error', () => { if (io.onClose) io.onClose(); });
+    agent.send(JSON.stringify({ host, port }));
+    return;
+  }
+  console.log(`CONNECT host=${host} port=${port} (proxy)`);
+  const sock = net.connect({ host, port }, () => cb(null, io));
+  const io = {
+    write(buf) { if (sock.writable) sock.write(buf); },
+    close() { sock.destroy(); },
+    onData: null, onClose: null,
+  };
+  sock.on('data', chunk => { if (io.onData) io.onData(chunk); });
+  sock.on('error', (e) => { console.log(`DIALERR host=${host} port=${port} err=${e.code || e.message}`); if (io.onClose) io.onClose(); });
+  sock.on('close', () => { if (io.onClose) io.onClose(); });
+}
+
+function proxyPipe(client, host, port, via, onReady, onFail) {
+  if (active >= MAX_CLIENTS) { onFail('busy'); return; }
+  if (!hostAllowed(host) || ![443, 80].includes(port)) {
+    console.log(`REFUSED host=${host} port=${port} (proxy)`);
+    onFail('refused');
+    return;
+  }
+  active++;
+  let bytes = 0;
+  let io = null;
+  let done = false;
+  function finish() {
+    if (done) return;
+    done = true;
+    active--;
+    if (io) io.close();
+    client.destroy();
+  }
+  function count(n) {
+    bytes += n;
+    if (bytes > MAX_BYTES) { finish(); return false; }
+    return true;
+  }
+  openTarget(host, port, via, (err, target) => {
+    if (err) { active--; onFail('dial'); return; }
+    io = target;
+    io.onData = chunk => { if (count(chunk.length) && client.writable) client.write(chunk); };
+    io.onClose = finish;
+    onReady(buf => { if (count(buf.length)) io.write(buf); });
+  });
+  client.on('close', finish);
+  client.on('error', finish);
+}
+
+function handleSocks(client) {
+  client.setTimeout(600000, () => client.destroy());
+  let stage = 0; // 0 greeting, 1 auth, 2 request, 3 pipe
+  let buf = Buffer.alloc(0);
+  let via = 'fr';
+  let sendToTarget = null;
+  client.on('data', chunk => {
+    if (stage === 3) { if (sendToTarget) sendToTarget(chunk); return; }
+    buf = Buffer.concat([buf, chunk]);
+    try {
+      if (stage === 0) {
+        if (buf.length < 2) return;
+        const n = buf[1];
+        if (buf.length < 2 + n) return;
+        const methods = buf.subarray(2, 2 + n);
+        if (buf[0] !== 5 || !methods.includes(2)) { client.end(Buffer.from([5, 0xff])); return; }
+        buf = buf.subarray(2 + n);
+        stage = 1;
+        client.write(Buffer.from([5, 2]));
+      }
+      if (stage === 1) {
+        if (buf.length < 2) return;
+        const ulen = buf[1];
+        if (buf.length < 2 + ulen + 1) return;
+        const plen = buf[2 + ulen];
+        if (buf.length < 2 + ulen + 1 + plen) return;
+        const user = buf.subarray(2, 2 + ulen).toString();
+        const pass = buf.subarray(2 + ulen + 1, 2 + ulen + 1 + plen).toString();
+        buf = buf.subarray(2 + ulen + 1 + plen);
+        if (!tokenEq(pass, PROXY_PASSWORD) || !['fr', 'us'].includes(user)) {
+          client.end(Buffer.from([1, 1]));
+          return;
+        }
+        via = user;
+        stage = 2;
+        client.write(Buffer.from([1, 0]));
+      }
+      if (stage === 2) {
+        if (buf.length < 4) return;
+        const cmd = buf[1];
+        const atyp = buf[3];
+        let host = '';
+        let off = 4;
+        if (atyp === 1) {
+          if (buf.length < off + 4 + 2) return;
+          host = [...buf.subarray(off, off + 4)].join('.');
+          off += 4;
+        } else if (atyp === 3) {
+          if (buf.length < off + 1) return;
+          const ln = buf[off];
+          if (buf.length < off + 1 + ln + 2) return;
+          host = buf.subarray(off + 1, off + 1 + ln).toString();
+          off += 1 + ln;
+        } else if (atyp === 4) {
+          if (buf.length < off + 16 + 2) return;
+          host = buf.subarray(off, off + 16).toString('hex');
+          off += 16;
+        } else {
+          client.end(Buffer.from([5, 8, 0, 1, 0, 0, 0, 0, 0, 0]));
+          return;
+        }
+        const port = buf.readUInt16BE(off);
+        buf = buf.subarray(off + 2);
+        if (cmd !== 1) { client.end(Buffer.from([5, 7, 0, 1, 0, 0, 0, 0, 0, 0])); return; }
+        stage = 3;
+        const rest = buf;
+        buf = Buffer.alloc(0);
+        proxyPipe(client, host, port, via,
+          send => {
+            sendToTarget = send;
+            client.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+            if (rest.length) send(rest);
+          },
+          () => client.end(Buffer.from([5, 2, 0, 1, 0, 0, 0, 0, 0, 0])));
+      }
+    } catch {
+      client.destroy();
+    }
+  });
+  client.on('error', () => client.destroy());
+}
+
+function handleHttpProxy(client) {
+  client.setTimeout(600000, () => client.destroy());
+  let buf = Buffer.alloc(0);
+  let sendToTarget = null;
+  client.on('data', chunk => {
+    if (sendToTarget) { sendToTarget(chunk); return; }
+    buf = Buffer.concat([buf, chunk]);
+    const end = buf.indexOf('\r\n\r\n');
+    if (end === -1) {
+      if (buf.length > 16384) client.destroy();
+      return;
+    }
+    const head = buf.subarray(0, end).toString('latin1');
+    const rest = buf.subarray(end + 4);
+    buf = Buffer.alloc(0);
+    const lines = head.split('\r\n');
+    const m = lines[0].match(/^CONNECT\s+([^\s:]+):(\d+)\s+HTTP\/1\.[01]$/i);
+    if (!m) { client.end('HTTP/1.1 405 Method Not Allowed\r\n\r\n'); return; }
+    const host = m[1];
+    const port = Number(m[2]);
+    const authLine = lines.find(l => /^proxy-authorization:/i.test(l)) || '';
+    const b64 = authLine.split(/\s+/).pop() || '';
+    let user = '', pass = '';
+    try {
+      const decoded = Buffer.from(b64, 'base64').toString();
+      const i = decoded.indexOf(':');
+      user = decoded.slice(0, i);
+      pass = decoded.slice(i + 1);
+    } catch { /* fallthrough to 407 */ }
+    if (!tokenEq(pass, PROXY_PASSWORD) || !['fr', 'us'].includes(user)) {
+      client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="relay"\r\n\r\n');
+      return;
+    }
+    proxyPipe(client, host, port, user,
+      send => {
+        sendToTarget = send;
+        client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (rest.length) send(rest);
+      },
+      () => client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'));
+  });
+  client.on('error', () => client.destroy());
+}
+
+if (PROXY_PASSWORD) {
+  net.createServer(handleSocks).listen(SOCKS_PORT, '0.0.0.0', () => {
+    console.log(`socks5 proxy listening on 0.0.0.0:${SOCKS_PORT}`);
+  });
+  net.createServer(handleHttpProxy).listen(HTTP_PROXY_PORT, '0.0.0.0', () => {
+    console.log(`http proxy listening on 0.0.0.0:${HTTP_PROXY_PORT}`);
+  });
+}
