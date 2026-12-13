@@ -71,7 +71,8 @@ function handleClient(ws) {
       if (!tokenOk(msg.token)) { ws.close(4401); return; }
       const host = String(msg.host || '');
       const port = Number(msg.port || 443);
-      if (!hostAllowed(host) || ![443, 80].includes(port)) { ws.close(4403); return; }
+      if (!hostAllowed(host) || ![443, 80].includes(port)) { console.log(`REFUSED host=${host} port=${port}`); ws.close(4403); return; }
+      console.log(`CONNECT host=${host} port=${port}`);
       greeted = true;
       clearTimeout(greetTimer);
       target = net.connect({ host, port }, () => {
@@ -82,7 +83,7 @@ function handleClient(ws) {
         if (bytes > MAX_BYTES) { cleanup(); return; }
         if (ws.readyState === ws.OPEN) ws.send(chunk);
       });
-      target.on('error', () => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ ok: false })); cleanup(); });
+      target.on('error', (e) => { console.log(`DIALERR host=${host} port=${port} err=${e.code || e.message}`); if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ ok: false })); cleanup(); });
       target.on('close', () => { if (ws.readyState === ws.OPEN) ws.close(1000); });
       return;
     }
