@@ -63,8 +63,18 @@ async def handle_assigned(ws, first_msg):
         await ws.send(json.dumps({"ok": False, "error": "bad connect frame"}))
         return
     try:
+        # Dial IPv4 explicitly: the box has no working IPv6 route and
+        # open_connection's default resolution can pick AAAA first
+        # (Errno 101 Network is unreachable).
+        import socket as _socket
+
+        loop = asyncio.get_running_loop()
+        infos = await loop.getaddrinfo(host, port, family=_socket.AF_INET)
+        if not infos:
+            raise OSError("no IPv4 address")
+        ip = infos[0][4][0]
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, port), timeout=DIAL_TIMEOUT
+            asyncio.open_connection(ip, port), timeout=DIAL_TIMEOUT
         )
     except Exception as e:
         await ws.send(json.dumps({"ok": False, "error": f"dial failed: {e}"}))
