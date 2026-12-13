@@ -144,6 +144,12 @@ class ExportProfileCookiesArgs {
 }
 
 @InvokeArg
+class SaveTextToDownloadsArgs {
+    lateinit var filename: String
+    lateinit var content: String
+    var mimeType: String = "application/json"
+}
+
 class OpenExternalUrlArgs {
     var url: String = ""
 }
@@ -507,6 +513,50 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(ret)
             } catch (error: Exception) {
                 invoke.reject(AccountSessionLanguage.text("导出 Cookie 失败，请稍后重试", "Failed to export cookies. Please retry later."))
+            }
+        }
+    }
+
+    @Command
+    fun saveTextToDownloads(invoke: Invoke) {
+        val args = invoke.parseArgs(SaveTextToDownloadsArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                val ctx = activity.applicationContext
+                val bytes = args.content.toByteArray(Charsets.UTF_8)
+                val savedName: String
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    val resolver = ctx.contentResolver
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, args.filename)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, args.mimeType)
+                        put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                        put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val itemUri = resolver.insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Unable to create file in Downloads")
+                    resolver.openOutputStream(itemUri, "w")?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Unable to write file to Downloads")
+                    val doneValues = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                    }
+                    runCatching { resolver.update(itemUri, doneValues, null, null) }
+                    savedName = runCatching {
+                        resolver.query(itemUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: args.filename
+                } else {
+                    val dir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                        ?: throw IllegalStateException("Downloads directory unavailable")
+                    val file = java.io.File(dir, args.filename)
+                    file.writeBytes(bytes)
+                    savedName = file.absolutePath
+                }
+                val ret = JSObject().apply { put("savedName", savedName) }
+                invoke.resolve(ret)
+            } catch (t: Throwable) {
+                invoke.reject(t.message ?: "Failed to save file")
             }
         }
     }

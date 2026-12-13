@@ -6702,6 +6702,14 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             </span>
             <span class="me-cell-arrow">›</span>
           </button>
+          <button id="export-cookies-backup-btn" class="me-cell" type="button">
+            <span class="me-cell-icon">${ICON_SYNC}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("Export cookies backup")}</span>
+              <span class="me-cell-sub">${tHtml("Muse Switcher JSON to Downloads — import it in the other app, no re-login")}</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
           <button id="manage-external-agents-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_USER_PLUS}</span>
             <span class="me-cell-main">
@@ -10615,6 +10623,25 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#sync-btn")?.addEventListener("click", () => {
     void openSyncModal();
+  });
+
+  document.querySelector("#export-cookies-backup-btn")?.addEventListener("click", async () => {
+    try {
+      const res = await invoke<{ savedName: string; accountCount: number; cookieCount: number }>(
+        "export_muse_cookie_backup",
+      );
+      if (snapshot) {
+        snapshot.notice = t(
+          "Cookies exported: {0} accounts, {1} cookies → Downloads/{2}",
+          res.accountCount,
+          res.cookieCount,
+          res.savedName,
+        );
+      }
+    } catch (err) {
+      if (snapshot) snapshot.notice = String(err);
+    }
+    render();
   });
 
   document.querySelector("#sync-account-picker-toggle")?.addEventListener("click", () => {

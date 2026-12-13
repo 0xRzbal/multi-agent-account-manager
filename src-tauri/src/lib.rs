@@ -1222,6 +1222,32 @@ async fn update_webdav_auto_sync(
     .await
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportMuseCookieBackupResponse {
+  saved_name: String,
+  account_count: usize,
+  cookie_count: usize,
+}
+
+#[tauri::command]
+async fn export_muse_cookie_backup(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+) -> Result<ExportMuseCookieBackupResponse, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can export cookies".to_string());
+  }
+  let (saved_name, account_count, cookie_count) =
+    mgr.export_muse_cookie_backup(&app).await?;
+  Ok(ExportMuseCookieBackupResponse {
+    saved_name,
+    account_count,
+    cookie_count,
+  })
+}
+
 #[tauri::command]
 async fn export_sync_bundle(
   app: AppHandle,
@@ -2156,6 +2182,7 @@ pub fn run() {
       window_control,
       open_external_url,
       export_sync_bundle,
+      export_muse_cookie_backup,
       import_sync_bundle,
       start_lan_sync_share,
       start_relay_sync_share,

@@ -345,6 +345,31 @@ pub async fn export_profile_cookies(
 }
 
 #[cfg(mobile)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveTextToDownloadsResponse {
+  saved_name: String,
+}
+
+#[cfg(mobile)]
+pub async fn save_text_to_downloads(
+  app: &AppHandle,
+  filename: &str,
+  content: &str,
+) -> Result<String, String> {
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  let resp: SaveTextToDownloadsResponse = bridge
+    .0
+    .run_mobile_plugin_async(
+      "saveTextToDownloads",
+      serde_json::json!({ "filename": filename, "content": content, "mimeType": "application/json" }),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+  Ok(resp.saved_name)
+}
+
+#[cfg(mobile)]
 pub async fn open_external_url(app: &AppHandle, url: &str) -> Result<(), String> {
   let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
   bridge

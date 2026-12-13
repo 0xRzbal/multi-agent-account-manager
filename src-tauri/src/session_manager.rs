@@ -15094,6 +15094,120 @@ impl SessionManager {
     })
   }
 
+  /// Exports every Muse account's cookies as a Muse Switcher plain
+  /// backup JSON (the format the muse-switcher fork imports), saved to
+  /// the public Downloads folder. Returns (saved file name, accounts
+  /// exported, cookies exported).
+  pub async fn export_muse_cookie_backup(
+    self: &Arc<Self>,
+    app: &AppHandle,
+  ) -> Result<(String, usize, usize), String> {
+    let accounts = {
+      let locked = self.inner.lock().await;
+      locked.store.accounts.clone()
+    };
+    let now_secs = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_secs() as f64)
+      .unwrap_or(0.0);
+    let mut out_accounts: Vec<serde_json::Value> = Vec::new();
+    let mut cookie_count = 0usize;
+    for acc in &accounts {
+      if !acc.provider_id.is_muse() {
+        continue;
+      }
+      let Some(spec) = resolve_provider(&acc.provider_id) else {
+        continue;
+      };
+      let urls = Self::collect_provider_cookie_urls(&spec)
+        .into_iter()
+        .map(|u| u.to_string())
+        .collect::<Vec<_>>();
+      let cookies = platform::mobile::export_profile_cookies(
+        app,
+        &acc.uuid,
+        spec.allowed_hosts.clone(),
+        urls,
+      )
+      .await
+      .unwrap_or_default();
+      if cookies.is_empty() {
+        continue;
+      }
+      let cookie_json: Vec<serde_json::Value> = cookies
+        .iter()
+        .map(|c| {
+          let mut o = serde_json::json!({
+            "name": c.name,
+            "value": c.value,
+            "domain": c.domain,
+            "path": if c.path.is_empty() { "/".to_string() } else { c.path.clone() },
+            "secure": c.secure,
+            "httpOnly": c.http_only,
+            "hostOnly": !c.domain.starts_with('.'),
+          });
+          match c.max_age_secs {
+            Some(age) if age > 0 => {
+              o["expirationDate"] = serde_json::json!(now_secs + age as f64);
+              o["session"] = serde_json::json!(false);
+            }
+            _ => {
+              o["session"] = serde_json::json!(true);
+            }
+          }
+          if let Some(same_site) = &c.same_site {
+            o["sameSite"] = serde_json::json!(same_site);
+          }
+          o
+        })
+        .collect();
+      cookie_count += cookie_json.len();
+      out_accounts.push(serde_json::json!({
+        "name": acc.alias,
+        "cookies": cookie_json,
+      }));
+    }
+    if out_accounts.is_empty() {
+      return Err("No Muse account cookies found to export".to_string());
+    }
+    let exported_at = {
+      let secs = now_secs as i64;
+      let (y, mo, d, h, mi, s) = {
+        let days = secs.div_euclid(86_400);
+        let rem = secs.rem_euclid(86_400);
+        let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+        // civil-from-days (Howard Hinnant's algorithm)
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z.rem_euclid(146_097);
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = if mo <= 2 { y + 1 } else { y };
+        (y, mo, d, h, mi, s)
+      };
+      format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+    };
+    let backup = serde_json::json!({
+      "app": "Muse Switcher",
+      "version": 1,
+      "exportedAt": exported_at,
+      "accounts": out_accounts,
+    });
+    let account_count = backup["accounts"].as_array().map(|a| a.len()).unwrap_or(0);
+    let content = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
+    let saved = platform::mobile::save_text_to_downloads(
+      app,
+      "multi-muse-cookies-backup.json",
+      &content,
+    )
+    .await?;
+    Ok((saved, account_count, cookie_count))
+  }
+
   pub async fn export_sync_bundle(
     &self,
     app: &AppHandle,
