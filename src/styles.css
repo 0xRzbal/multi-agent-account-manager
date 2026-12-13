@@ -11025,3 +11025,11 @@ body { background: var(--stage-bg); }
   border-bottom: none;
   box-shadow: none;
 }
+
+/* FINAL: header mentok menyatu status bar — tepat SATU inset total.
+   Shell tidak menambah apa pun; header sendiri yang memegang inset. */
+.mobile-shell { padding-top: 0 !important; }
+.wx-mobile .mobile-tab-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px) !important; }
+.wx-mobile .mobile-subpage-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px) !important; }
+.wx-mobile .me-scroll-content { padding-top: 8px !important; }
+.mobile-shell .group-chat-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px) !important; }
