@@ -11009,3 +11009,11 @@ body { background: var(--stage-bg); }
 /* Header mentok ke paling atas: hanya safe-area, tanpa ruang kosong ekstra */
 .wx-mobile .mobile-tab-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px); }
 .wx-mobile .mobile-subpage-header { padding-top: calc(env(safe-area-inset-top, 0px) + 2px); }
+
+/* Header setinggi header browser akun (~52px): satu baris ramping */
+.wx-mobile .mobile-tab-header { padding-bottom: 4px; }
+.wx-mobile .mobile-tab-header-row { align-items: center; min-height: 44px; }
+.wx-mobile .mobile-tab-title { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.15; }
+.wx-mobile .mobile-tab-sub { font-size: 11px; line-height: 1.25; }
+.wx-mobile .mobile-tab-action { width: 34px; height: 34px; border-radius: 11px; }
+.wx-mobile .mobile-subpage-header { padding-bottom: 4px; min-height: 44px; }
