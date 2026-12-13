@@ -1669,6 +1669,7 @@ struct MuseStreamState {
   // instead of settling on the ack message.
   async_pending: bool,
   tool_seen: bool,
+  followup_received: bool,
 }
 
 fn muse_ack_promises_followup(text: &str) -> bool {
@@ -1894,6 +1895,7 @@ async fn process_muse_event_line(
         }
       }
       let first_done = !state.saw_message_done;
+      let msg_had_text = state.cur_msg_has_text;
       state.saw_message_done = true;
       state.cur_msg_has_text = false;
       state.need_paragraph_sep = !state.reply_text.trim().is_empty();
@@ -1917,6 +1919,9 @@ async fn process_muse_event_line(
           || state.tool_seen
           || (first_done && muse_ack_promises_followup(&state.reply_text));
         state.tool_seen = false;
+        if state.async_pending && (appended || msg_had_text) {
+          state.followup_received = true;
+        }
         if still_working {
           state.async_pending = true;
           state.settle_deadline = None;
@@ -2012,6 +2017,7 @@ async fn process_muse_event_line(
 async fn stream_muse_reply(
   conn: &mut MuseNoiseConn,
   client: &reqwest::Client,
+  proxy_url: Option<&url::Url>,
   cookie_header: &str,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
   ignored_approval_ids: HashSet<String>,
@@ -2034,8 +2040,11 @@ async fn stream_muse_reply(
     settle_deadline: None,
     async_pending: false,
     tool_seen: false,
+    followup_received: false,
   };
+  let mut reconnects: u8 = 0;
 
+  'outer: loop {
   while let Some(line) = conn.queued_sub_lines.pop_front() {
     if let Some(res) = process_muse_event_line(
       conn,
@@ -2116,8 +2125,8 @@ async fn stream_muse_reply(
       Ok(ev) => ev,
       Err(MuseReadErr::Timeout) => {
         if state.async_pending {
-          hard_deadline = started_at + Duration::from_secs(600);
-          idle_deadline = (last_event_at + Duration::from_secs(150)).min(hard_deadline);
+          hard_deadline = started_at + Duration::from_secs(900);
+          idle_deadline = (last_event_at + Duration::from_secs(240)).min(hard_deadline);
         }
         if let Some(sd) = state.settle_deadline {
           if tokio::time::Instant::now() >= sd {
@@ -2158,8 +2167,8 @@ async fn stream_muse_reply(
     if state.async_pending {
       // Delegated work (browser/subagent) can take minutes; keep listening for
       // the follow-up message instead of closing on the ack.
-      hard_deadline = started_at + Duration::from_secs(600);
-      idle_deadline = (last_event_at + Duration::from_secs(150)).min(hard_deadline);
+      hard_deadline = started_at + Duration::from_secs(900);
+      idle_deadline = (last_event_at + Duration::from_secs(240)).min(hard_deadline);
     } else {
       idle_deadline = (last_event_at + Duration::from_secs(75)).min(hard_deadline);
     }
@@ -2185,6 +2194,38 @@ async fn stream_muse_reply(
         return res;
       }
     }
+  }
+
+  // The stream ended (idle, hard cap, or a dropped connection) while delegated
+  // work is still outstanding and its follow-up message has not arrived yet.
+  // Reconnect and re-subscribe so the follow-up still lands in this turn
+  // instead of only appearing in the direct chat.
+  if state.async_pending
+    && !state.followup_received
+    && reconnects < 2
+    && started_at.elapsed() < Duration::from_secs(900)
+  {
+    reconnects += 1;
+    match connect_muse_noise(client, proxy_url, cookie_header).await {
+      ProtocolOutcome::Ok(new_conn) => {
+        *conn = new_conn;
+        let sub_body = serde_json::json!({ "delta_stream": true }).to_string();
+        if conn
+          .send_request_with_id(1, SERVICE_DAEMON, "POST", "/chat/subscribe", sub_body.as_bytes())
+          .await
+          .is_ok()
+        {
+          conn.await_subscribe_ack(Duration::from_secs(2)).await;
+          hard_deadline = started_at + Duration::from_secs(900);
+          last_event_at = tokio::time::Instant::now();
+          idle_deadline = (last_event_at + Duration::from_secs(240)).min(hard_deadline);
+          continue 'outer;
+        }
+      }
+      _ => {}
+    }
+  }
+  break 'outer;
   }
 
   if let Some(approval) = conn.fetch_pending_approval(&ignored_approval_ids).await {
@@ -2263,7 +2304,7 @@ pub async fn send_and_stream_reply(
     return ProtocolOutcome::FallbackWebView(format!("Muse chat.stream 发送失败: {e}"));
   }
 
-  stream_muse_reply(&mut conn, &client, cookie_header, progress_tx, HashSet::new()).await
+  stream_muse_reply(&mut conn, &client, proxy_url, cookie_header, progress_tx, HashSet::new()).await
 }
 
 pub async fn resolve_approval_and_resume(
@@ -2357,7 +2398,7 @@ pub async fn resolve_approval_and_resume(
 
   let mut ignored_ids = HashSet::new();
   ignored_ids.insert(clean_aid.to_string());
-  stream_muse_reply(&mut conn, &client, cookie_header, progress_tx, ignored_ids).await
+  stream_muse_reply(&mut conn, &client, proxy_url, cookie_header, progress_tx, ignored_ids).await
 }
 
 #[cfg(test)]
