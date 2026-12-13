@@ -48,6 +48,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -130,6 +131,8 @@ class AccountWebActivity : AppCompatActivity() {
     private var identityProbeRunnable: Runnable? = null
     private var probeAwaitingConfirm: Boolean = false
     private var wasGenerating: Boolean = false
+    private var errorPageHits: Int = 0
+    private var errorDeepCleanDone: Boolean = false
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val activeSessionGeneration = AtomicLong(1L)
     private val blobLock = Any()
@@ -872,8 +875,16 @@ class AccountWebActivity : AppCompatActivity() {
             return false
         }
 
+        // Returns "error" when Muse's error page is showing (native side then
+        // escalates: plain reload first, deep storage clean if it persists),
+        // otherwise whether a reply is generating ("true"/"false").
         private const val GENERATING_CHECK_SCRIPT =
-            "(function(){try{if(document.body&&document.body.innerText.indexOf('Something went wrong')>=0){var n=Date.now();if(!window.__maamErrReload||n-window.__maamErrReload>60000){window.__maamErrReload=n;location.reload();}}return !!document.querySelector('[aria-label*=Stop i],[data-testid*=stop i]');}catch(e){return false;}})()"
+            "(function(){try{if(document.body&&document.body.innerText.indexOf('Something went wrong')>=0){var n=Date.now();if(!window.__maamErrReload||n-window.__maamErrReload>60000){window.__maamErrReload=n;location.reload();}return 'error';}return document.querySelector('[aria-label*=Stop i],[data-testid*=stop i]')?'true':'false';}catch(e){return 'false';}})()"
+
+        // Wipe service workers + Cache Storage for this origin, then reload.
+        // Cookies live in a separate store and survive, so the login stays.
+        private const val ERROR_DEEP_CLEAN_SCRIPT =
+            "(function(){try{var jobs=[];if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}));}if(window.caches&&caches.keys){jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}));}Promise.all(jobs).then(function(){location.reload();},function(){location.reload();});}catch(e){location.reload();}})()"
         private const val IDENTITY_PROBE_SCRIPT = QUOTA_HOOK_INIT_SCRIPT + """
             (() => {
               try {
@@ -2437,11 +2448,37 @@ class AccountWebActivity : AppCompatActivity() {
                     }
                 }
                 mainWebView?.evaluateJavascript(GENERATING_CHECK_SCRIPT) { raw ->
-                    val generating = raw?.trim() == "true"
-                    if (wasGenerating && !generating) {
-                        notifyReplyFinished(spec)
+                    val state = raw?.trim()?.trim('"') ?: "false"
+                    if (state == "error") {
+                        // Muse error page. The script already did a throttled
+                        // plain reload; if the error survives that, the page is
+                        // being served from poisoned cache/service-worker
+                        // storage (seen on a fresh account whose first login
+                        // failed). Escalate once: clear cache + origin storage
+                        // (cookies survive) and reload fresh from the server.
+                        errorPageHits += 1
+                        if (errorPageHits >= 2 && !errorDeepCleanDone) {
+                            errorDeepCleanDone = true
+                            errorPageHits = 0
+                            mainWebView?.let { view ->
+                                view.clearCache(true)
+                                try {
+                                    val storage = WebStorage.getInstance()
+                                    storage.deleteOrigin("https://muse.ai")
+                                    storage.deleteOrigin("https://www.muse.ai")
+                                } catch (_: Exception) {
+                                }
+                                view.evaluateJavascript(ERROR_DEEP_CLEAN_SCRIPT, null)
+                            }
+                        }
+                    } else {
+                        errorPageHits = 0
+                        val generating = state == "true"
+                        if (wasGenerating && !generating) {
+                            notifyReplyFinished(spec)
+                        }
+                        wasGenerating = generating
                     }
-                    wasGenerating = generating
                 }
                 uiHandler.postDelayed(this, if (wasGenerating) 4000L else 30000L)
             }
