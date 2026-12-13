@@ -54,6 +54,44 @@ async def pipe_tcp_to_ws(reader, ws):
             pass
 
 
+SOCKS_HOST = os.environ.get("SOCKS_HOST", "127.0.0.1")
+SOCKS_PORT = int(os.environ.get("SOCKS_PORT", "1080"))
+
+
+async def dial_target(host, port):
+    """Dial host:port. The Simular Box has no direct IP routes; all egress
+    goes through a local SOCKS5 proxy (127.0.0.1:1080, remote DNS)."""
+    if not SOCKS_HOST:
+        return await asyncio.open_connection(host, port)
+    reader, writer = await asyncio.open_connection(SOCKS_HOST, SOCKS_PORT)
+    # greeting: VER=5, one method: no-auth
+    writer.write(b"\x05\x01\x00")
+    await writer.drain()
+    resp = await reader.readexactly(2)
+    if resp != b"\x05\x00":
+        raise OSError(f"socks greeting refused: {resp!r}")
+    host_b = host.encode()
+    if len(host_b) > 255:
+        raise OSError("host too long")
+    # CONNECT, domain address type (remote DNS), port
+    writer.write(b"\x05\x01\x00\x03" + bytes([len(host_b)]) + host_b + port.to_bytes(2, "big"))
+    await writer.drain()
+    head = await reader.readexactly(4)
+    if head[0] != 5 or head[1] != 0:
+        raise OSError(f"socks connect failed: rep={head[1] if len(head) > 1 else '?'}")
+    atyp = head[3]
+    if atyp == 1:
+        await reader.readexactly(4 + 2)
+    elif atyp == 3:
+        ln = (await reader.readexactly(1))[0]
+        await reader.readexactly(ln + 2)
+    elif atyp == 4:
+        await reader.readexactly(16 + 2)
+    else:
+        raise OSError(f"socks bad atyp {atyp}")
+    return reader, writer
+
+
 async def handle_assigned(ws, first_msg):
     try:
         req = json.loads(first_msg)
@@ -63,18 +101,8 @@ async def handle_assigned(ws, first_msg):
         await ws.send(json.dumps({"ok": False, "error": "bad connect frame"}))
         return
     try:
-        # Dial IPv4 explicitly: the box has no working IPv6 route and
-        # open_connection's default resolution can pick AAAA first
-        # (Errno 101 Network is unreachable).
-        import socket as _socket
-
-        loop = asyncio.get_running_loop()
-        infos = await loop.getaddrinfo(host, port, family=_socket.AF_INET)
-        if not infos:
-            raise OSError("no IPv4 address")
-        ip = infos[0][4][0]
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(ip, port), timeout=DIAL_TIMEOUT
+            dial_target(host, port), timeout=DIAL_TIMEOUT
         )
     except Exception as e:
         await ws.send(json.dumps({"ok": False, "error": f"dial failed: {e}"}))
