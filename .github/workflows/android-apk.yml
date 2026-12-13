@@ -32,7 +32,7 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
@@ -45,7 +45,7 @@ jobs:
         run: |
           ok=0
           for attempt in 1 2 3; do
-            if npm run tauri -- android build --apk --ci; then
+            if npm run tauri -- android build --apk --ci --target aarch64; then
               ok=1
               break
             fi
