@@ -71,8 +71,9 @@ pub fn resolve_noise_ws_url(gateway_url: &str) -> url::Url {
     if let Ok(mut parsed) = url::Url::parse(&normalized) {
       if let Some(host) = parsed.host_str() {
         let low = host.to_ascii_lowercase();
+        // Per-VM hosts (<uuid>.metaaivm.com) do not resolve in public DNS;
+        // the hatch gateway routes by vm_id, so always use it for those.
         let is_public_gateway = low == "hatch.metaaivm.com"
-          || low.ends_with(".metaaivm.com")
           || low.ends_with(".muse.ai")
           || low.ends_with(".meta.ai");
         if is_public_gateway {
@@ -107,16 +108,24 @@ fn muse_headers(cookie_header: &str) -> reqwest::header::HeaderMap {
     reqwest::header::HeaderValue::from_static("application/json"),
   );
   h.insert(
+    reqwest::header::USER_AGENT,
+    reqwest::header::HeaderValue::from_static("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"),
+  );
+  h.insert(
+    reqwest::header::ACCEPT_LANGUAGE,
+    reqwest::header::HeaderValue::from_static("en-US,en;q=0.9,fr;q=0.8"),
+  );
+  h.insert(
     reqwest::header::HeaderName::from_static("sec-ch-ua"),
     reqwest::header::HeaderValue::from_static("\"Chromium\";v=\"136\", \"Google Chrome\";v=\"136\", \"Not.A/Brand\";v=\"99\""),
   );
   h.insert(
     reqwest::header::HeaderName::from_static("sec-ch-ua-mobile"),
-    reqwest::header::HeaderValue::from_static("?0"),
+    reqwest::header::HeaderValue::from_static("?1"),
   );
   h.insert(
     reqwest::header::HeaderName::from_static("sec-ch-ua-platform"),
-    reqwest::header::HeaderValue::from_static("\"macOS\""),
+    reqwest::header::HeaderValue::from_static("\"Android\""),
   );
   h.insert(
     reqwest::header::HeaderName::from_static("sec-fetch-site"),
@@ -155,8 +164,11 @@ pub async fn auth_check(
   };
   let status = resp.status().as_u16();
   let body_text = resp.text().await.unwrap_or_default();
-  if status == 401 || status == 403 {
+  if status == 401 {
     return ProtocolOutcome::NeedsAuth("Muse 登录已过期".to_string());
+  }
+  if status == 403 {
+    return ProtocolOutcome::FallbackWebView("Muse 鉴权返回 HTTP 403（风控拦截）".to_string());
   }
   if let Ok(v) = serde_json::from_str::<Value>(&body_text) {
     if v.get("ok").and_then(|b| b.as_bool()) == Some(true) {
@@ -527,10 +539,15 @@ pub async fn fetch_account_status(
   })
 }
 
+static MUSE_LEASE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub async fn fetch_gateway_creds(
   client: &reqwest::Client,
   cookie_header: &str,
 ) -> ProtocolOutcome<MuseGatewayCreds> {
+  // Serialize lease calls across accounts: parallel lease bursts from one
+  // egress IP look bot-like and trigger Muse risk 403s.
+  let _lease_guard = MUSE_LEASE_LOCK.lock().await;
   let _ = client
     .post(format!("{MUSE_ORIGIN}/api/hatch/vm/wake"))
     .headers(muse_headers(cookie_header))
@@ -540,19 +557,35 @@ pub async fn fetch_gateway_creds(
 
   let mut leased: Option<(String, String, String)> = None;
   for vm_type in ["standard", "hatch_vm"] {
-    let resp = match client
-      .post(format!("{MUSE_ORIGIN}/api/hatch/lease-vm"))
-      .headers(muse_headers(cookie_header))
-      .json(&serde_json::json!({ "vmType": vm_type }))
-      .send()
-      .await
-    {
-      Ok(r) => r,
-      Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse lease-vm 失败: {e}")),
-    };
-    if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
-      return ProtocolOutcome::NeedsAuth("Muse 登录已过期".to_string());
+    let mut resp_opt = None;
+    for attempt in 0..3 {
+      let resp = match client
+        .post(format!("{MUSE_ORIGIN}/api/hatch/lease-vm"))
+        .headers(muse_headers(cookie_header))
+        .json(&serde_json::json!({ "vmType": vm_type }))
+        .send()
+        .await
+      {
+        Ok(r) => r,
+        Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse lease-vm 失败: {e}")),
+      };
+      let code = resp.status().as_u16();
+      if code == 401 {
+        return ProtocolOutcome::NeedsAuth("Muse 登录已过期".to_string());
+      }
+      if code == 403 {
+        if attempt < 2 {
+          tokio::time::sleep(Duration::from_millis(2500)).await;
+          continue;
+        }
+        return ProtocolOutcome::FallbackWebView(
+          "Muse lease-vm 返回 HTTP 403（风控拦截），请稍后重试".to_string(),
+        );
+      }
+      resp_opt = Some(resp);
+      break;
     }
+    let Some(resp) = resp_opt else { continue };
     if !resp.status().is_success() {
       continue;
     }
@@ -2280,11 +2313,15 @@ mod tests {
 
     assert_eq!(
       resolve_noise_ws_url("https://us-east.metaaivm.com").as_str(),
-      "wss://us-east.metaaivm.com/v1/noise"
+      DEFAULT_MUSE_NOISE_WS
     );
     assert_eq!(
       resolve_noise_ws_url("gw2.metaaivm.com:8443").as_str(),
-      "wss://gw2.metaaivm.com:8443/v1/noise"
+      DEFAULT_MUSE_NOISE_WS
+    );
+    assert_eq!(
+      resolve_noise_ws_url("https://hatch.metaaivm.com").as_str(),
+      DEFAULT_MUSE_NOISE_WS
     );
     assert_eq!(resolve_noise_ws_url("vm-123.internal").as_str(), DEFAULT_MUSE_NOISE_WS);
     assert_eq!(resolve_noise_ws_url("10.0.0.5:8080").as_str(), DEFAULT_MUSE_NOISE_WS);
